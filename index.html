@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DISC 行为风格测评｜招聘辅助工具</title>
+<meta name="description" content="30 题 DISC 行为风格测评，答题人答完即提交，报告与岗位匹配度仅 HR 凭密码查看。纯前端静态页面。">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <span class="mark">D</span>
+      DISC 行为风格测评
+    </div>
+    <button class="link no-print" id="nav-hr" type="button">HR 入口</button>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <!-- ================= 答题人：开始 ================= -->
+  <section class="view card" id="view-start">
+    <div class="masthead">
+      <div class="eyebrow">Talent Assessment</div>
+      <h1>DISC 行为风格测评</h1>
+    </div>
+    <div class="pad">
+      <ul class="intro">
+        <li>每题 5 个选项，请选择<b>最贴近你日常真实做法</b>的一项</li>
+        <li>按第一反应作答即可，中途可返回修改</li>
+        <li>提交后页面仅显示提交成功</li>
+      </ul>
+      <div class="field" style="max-width:420px">
+        <label for="in-name">答题人姓名</label>
+        <input id="in-name" type="text" placeholder="请输入姓名" autocomplete="off">
+      </div>
+      <div class="toolbar" style="margin-top:6px">
+        <button class="btn btn-primary" id="btn-start" type="button">开始测评 →</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 答题人：答题 ================= -->
+  <section class="view card hide" id="view-quiz">
+    <div class="quizbar">
+      <div class="row">
+        <div class="qmeta">第 <b id="q-now">1</b> / 30 题　·　已答 <span id="q-done">0</span> 题</div>
+        <div class="qmeta" id="q-who"></div>
+      </div>
+      <div class="track"><i id="q-bar"></i></div>
+    </div>
+    <div class="pad">
+      <div class="stem" id="q-stem"></div>
+      <div class="opts" id="q-opts"></div>
+      <div class="dots" id="q-dots"></div>
+      <div class="navrow">
+        <button class="btn btn-ghost" id="btn-prev" type="button">← 上一题</button>
+        <button class="btn btn-primary" id="btn-next" type="button">下一题 →</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 答题人：提交成功 ================= -->
+  <section class="view card hide" id="view-done">
+    <div class="pad">
+      <div class="done-icon">✓</div>
+      <h2 class="done-title">提交成功</h2>
+      <p class="done-text">感谢你的作答，后续安排请留意通知</p>
+      <div class="codebox">
+        <div class="k">结果码</div>
+        <code id="done-code"></code>
+        <div class="row">
+          <button class="btn btn-ghost btn-sm" id="btn-copy" type="button">复制结果码</button>
+          <span class="hint" id="copy-tip" style="margin:7px 0 0"></span>
+        </div>
+      </div>
+      <p class="hint" style="text-align:center;margin-top:22px">
+        本机记录仅在本浏览器内保存，清理浏览器数据后会丢失；如需保留本次结果，请联系 HR
+      </p>
+    </div>
+  </section>
+
+  <!-- ================= HR：登录 ================= -->
+  <section class="view card hide" id="view-hrlogin">
+    <div class="pad">
+      <div class="login-head">
+        <span class="badge-hr">HR ONLY</span>
+        <h2 style="margin:0;font-size:19px;color:var(--navy)">报告查看入口</h2>
+      </div>
+      <p class="hint" style="margin-top:4px">
+        测评报告与岗位匹配度仅对 HR 开放。请输入访问密码，或使用带参数的链接直接进入。
+      </p>
+      <div class="field" style="max-width:360px">
+        <label for="in-pwd">访问密码</label>
+        <input id="in-pwd" type="password" placeholder="请输入 HR 访问密码" autocomplete="off">
+      </div>
+      <div class="toolbar">
+        <button class="btn btn-primary" id="btn-login" type="button">进入 HR 后台</button>
+      </div>
+      <div class="err" id="login-err"></div>
+      <p class="hint">
+        也可使用链接直接进入：<code>index.html?role=hr&amp;pwd=hr123</code>（密码可在 <code>app.js</code> 顶部的 <code>HR_PASSWORD</code> 中修改）。
+      </p>
+    </div>
+  </section>
+
+  <!-- ================= HR：工作台 ================= -->
+  <section class="view card hide" id="view-hrhome">
+    <div class="pad">
+      <div class="login-head" style="justify-content:space-between">
+        <div style="display:flex;align-items:center;gap:10px">
+          <span class="badge-hr">HR</span>
+          <h2 style="margin:0;font-size:19px;color:var(--navy)">测评记录与报告生成</h2>
+        </div>
+        <button class="link" id="btn-logout" type="button">退出</button>
+      </div>
+      <div class="panel" style="margin-top:18px">
+        <div class="panel-card">
+          <div class="panel-head">
+            <h3>本机提交记录</h3>
+            <div class="sortbar no-print">
+              <button class="sortbtn on" id="sort-time" type="button">按提交时间</button>
+              <button class="sortbtn" id="sort-match" type="button">按最高岗位相似度</button>
+            </div>
+          </div>
+          <p class="sub">同一浏览器内的答题人提交记录（最多保留 50 条）。换设备或清缓存后此处为空，请使用下方结果码导入。</p>
+          <ul class="rec-list" id="rec-list"></ul>
+          <div style="margin-top:12px">
+            <button class="btn btn-ghost btn-sm" id="btn-clear" type="button">清空本机记录</button>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <h3>通过结果码生成报告</h3>
+          <p class="sub">把答题人转发的结果码粘贴到这里，即可解析并生成完整报告（支持新版 30 题 D2 码与旧版 24 题 D1 码）。</p>
+          <div class="field" style="margin:0">
+            <textarea id="in-code" rows="3" placeholder="粘贴以 D2- 或 D1- 开头的结果码"></textarea>
+          </div>
+          <div class="toolbar" style="margin-top:14px">
+            <button class="btn btn-primary" id="btn-import" type="button">解析并生成报告</button>
+          </div>
+          <div class="err" id="import-err"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 报告 ================= -->
+  <section class="view card hide" id="view-report">
+    <div class="pad" id="report-body"></div>
+    <div class="pad no-print" style="padding-top:0">
+      <div class="toolbar" style="justify-content:center">
+        <button class="btn btn-primary" id="btn-print" type="button">打印 / 存为 PDF</button>
+        <button class="btn btn-ghost" id="btn-back" type="button">返回工作台</button>
+      </div>
+      <div class="foot">DISC 行为风格测评 V2.0 · 企业招聘面试辅助参考 · 仅限 HR 内部使用</div>
+    </div>
+  </section>
+
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>
