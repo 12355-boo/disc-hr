@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DISC 行为风格测评｜招聘辅助工具</title>
 <meta name="description" content="30 题 DISC 行为风格测评，答题人答完即提交，报告与岗位匹配度仅 HR 凭密码查看。纯前端静态页面。">
-<link rel="stylesheet" href="style.css">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<link rel="stylesheet" href="style.css?v=2.3.1">
 </head>
 <body>
 
@@ -70,7 +71,7 @@
       <h2 class="done-title">提交成功</h2>
       <p class="done-text">感谢你的作答，后续安排请留意通知</p>
       <div class="codebox">
-        <div class="k">结果码</div>
+        <div class="k" id="done-label">结果码（30 题）</div>
         <code id="done-code"></code>
         <div class="row">
           <button class="btn btn-ghost btn-sm" id="btn-copy" type="button">复制结果码</button>
@@ -135,9 +136,9 @@
 
         <div class="panel-card">
           <h3>通过结果码生成报告</h3>
-          <p class="sub">把答题人转发的结果码粘贴到这里，即可解析并生成完整报告（支持新版 30 题 D2 码与旧版 24 题 D1 码）。</p>
+          <p class="sub">把答题人转发的结果码粘贴到这里，即可解析并生成完整报告（D3 为最新 30 题码，兼容旧版 30 题 D2 码与 24 题 D1 码）。</p>
           <div class="field" style="margin:0">
-            <textarea id="in-code" rows="3" placeholder="粘贴以 D2- 或 D1- 开头的结果码"></textarea>
+            <textarea id="in-code" rows="3" placeholder="粘贴以 D3- 开头的结果码（旧码 D2- / D1- 也可）"></textarea>
           </div>
           <div class="toolbar" style="margin-top:14px">
             <button class="btn btn-primary" id="btn-import" type="button">解析并生成报告</button>
@@ -156,12 +157,12 @@
         <button class="btn btn-primary" id="btn-print" type="button">打印 / 存为 PDF</button>
         <button class="btn btn-ghost" id="btn-back" type="button">返回工作台</button>
       </div>
-      <div class="foot">DISC 行为风格测评 V2.0 · 企业招聘面试辅助参考 · 仅限 HR 内部使用</div>
+      <div class="foot">DISC 行为风格测评 V2.3.1 · 企业招聘面试辅助参考 · 仅限 HR 内部使用</div>
     </div>
   </section>
 
 </main>
 
-<script src="app.js"></script>
+<script src="app.js?v=2.3.1"></script>
 </body>
 </html>

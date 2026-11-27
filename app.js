@@ -1,14 +1,16 @@
 /* ==========================================================================
-   DISC 行为风格测评 V2.0 · 纯前端静态实现
+   DISC 行为风格测评 V2.3 · 纯前端静态实现
    - 答题人：30 题作答（无需选择岗位）→ 提交成功页（不展示报告）
    - HR：密码 / URL 参数进入后台 → 本机记录或结果码 → 四维报告 + 11 岗位匹配度
-   - 兼容：D2-（30 题新版）；D1-（24 题旧版，仅四维报告，不做岗位匹配）
+   - 结果码：D3-（30 题，含题量 + 校验位）；D2-（30 题旧码，只收 30 位数字）；D1-（24 题旧版）
+   - 防错：启动时比对 version.json，发现旧版页面直接提示刷新；码不完整/缺字/题量不符均明确拦截
    注意：前端密码只是访问门槛，无法真正保密；
    ========================================================================== */
 (function () {
   'use strict';
 
   /* ---------- 可配置项 ---------- */
+  var BUILD = '2.3.1';               // 构建号，须与 version.json 一致
   var HR_PASSWORD = 'hr123';         // HR 访问密码
   var COMPANY_NAME = '雾也至供应链';  // 报告页脚公司名
 
@@ -77,7 +79,7 @@
     return rec;
   }
 
-  /* ---------- 结果码（D2 新版 / D1 旧版） ---------- */
+  /* ---------- 结果码（D3 新版 / D2 旧版 / D1 旧版） ---------- */
   function b64enc(str) {
     var bytes = new TextEncoder().encode(str), bin = '';
     for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
@@ -88,34 +90,91 @@
     for (var i = 0; i < bin.length; i++) bytes.push(bin.charCodeAt(i));
     return new TextDecoder().decode(new Uint8Array(bytes));
   }
+  function sum32(s) {
+    var h = 2166136261;
+    for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = (h * 16777619) >>> 0; }
+    return h >>> 0;
+  }
+  function checksum(n, a, t) {
+    return sum32(QN + '|' + n + '|' + a + '|' + t).toString(36);
+  }
   function encodeRecord(rec) {
-    var payload = JSON.stringify({ v: 2, n: rec.name, a: rec.answers.join(''), t: Math.round(rec.ts / 1000) });
-    return 'D2-' + b64enc(payload);
+    var a = rec.answers.join(''), t = Math.round(rec.ts / 1000);
+    var payload = { v: 3, q: QN, n: rec.name, a: a, b: BUILD, t: t, c: checksum(rec.name, a, t) };
+    return 'D3-' + b64enc(JSON.stringify(payload));
+  }
+  // 去掉粘贴时混入的空白、零宽字符，并把全角数字/字母转半角
+  function cleanCode(s) {
+    return String(s || '')
+      .replace(/[\u200b-\u200d\ufeff]/g, '')
+      .replace(/[\uff10-\uff19\uff21-\uff3a\uff41-\uff5a]/g, function (c) {
+        return String.fromCharCode(c.charCodeAt(0) - 0xfee0);
+      })
+      .replace(/[\s\u3000]+/g, '');
+  }
+  function codeError(msg, hint) {
+    var e = new Error(msg);
+    e.hint = hint || '';
+    return e;
   }
   function decodeCode(code) {
-    var s = String(code || '').trim().replace(/\s+/g, '');
-    var ver = /^D1-/.test(s) ? 1 : /^D2-/.test(s) ? 2 : 0;
-    if (!ver) throw new Error('结果码格式不正确，应以 D2-（新版）或 D1-（旧版）开头。');
+    var s = cleanCode(code);
+    var ver = /^D3-/.test(s) ? 3 : /^D2-/.test(s) ? 2 : /^D1-/.test(s) ? 1 : 0;
+    if (!ver) throw codeError('结果码格式不正确，应以 D3-（最新版）、D2- 或 D1- 开头。',
+      '请使用答题页上的「复制结果码」按钮，不要手抄或从截图识别。');
     var b64 = s.slice(3);
+    if (!/^[A-Za-z0-9+/]+$/.test(b64)) throw codeError('结果码中含有无法识别的字符。',
+      '多半是手抄或截图识别出错，请让答题人点「复制结果码」后直接粘贴。');
     while (b64.length % 4) b64 += '=';
-    var o = JSON.parse(b64dec(b64));
-    if (!o) throw new Error('结果码内容不完整，请让答题人重新复制。');
-    var raw = o.a, expect = ver === 2 ? QN : DATA.legacy.n;
-    if (typeof raw === 'string') raw = raw.split('');
-    if (!Array.isArray(raw) || raw.length !== expect) {
-      throw new Error('结果码包含 ' + (raw && raw.length) + ' 题答案，与 ' + ver + '.0 版本（' + expect + ' 题）不匹配。');
+    var o;
+    try { o = JSON.parse(b64dec(b64)); } catch (e) {
+      throw codeError('结果码不完整，无法解析。', '可能复制时漏了尾部字符，请让答题人重新复制完整结果码。');
     }
+    if (!o || typeof o !== 'object') throw codeError('结果码内容为空。', '请让答题人重新复制。');
+
+    var expect = ver === 1 ? DATA.legacy.n : QN;
+    var raw = o.a;
+    if (typeof raw === 'string') raw = raw.split('');
+    if (!Array.isArray(raw)) throw codeError('结果码里没有答案数据。', '请确认复制的是完整结果码，而不是报告文字。');
+
+    // 题量先判：能明确说出“这是 N 题旧码”，比笼统报错更有用
+    if (raw.length !== expect) {
+      var hint = ver === 1 ? '请让答题人使用当前 30 题页面重新测评。'
+        : '该码共 ' + raw.length + ' 题，而当前页面是 ' + expect + ' 题，通常来自旧版页面或旧链接。请关闭旧页面，重新打开最新链接（可按 Ctrl+F5 强制刷新），确认答题页显示 1/' + expect + ' 后再作答。';
+      throw codeError('结果码包含 ' + raw.length + ' 题答案，与当前版本（' + expect + ' 题）不匹配。', hint);
+    }
+
     var ans = [];
     for (var i = 0; i < raw.length; i++) {
       var k = raw[i];
-      if (typeof k === 'string') k = /^[0-9]$/.test(k) ? Number(k) : LETTERS.indexOf(k.toUpperCase());
-      var maxOpt = ver === 2 ? DATA.questions[i].options.length : 5;
-      if (!(k >= 0 && k < maxOpt)) throw new Error('结果码中的答案无法识别。');
+      if (typeof k === 'number') {
+        // 数字型答案直接校验
+      } else if (typeof k === 'string' && /^[0-9]$/.test(k)) {
+        k = Number(k);
+      } else if (ver === 1 && typeof k === 'string' && LETTERS.indexOf(k.toUpperCase()) >= 0) {
+        k = LETTERS.indexOf(k.toUpperCase());   // 仅 D1 旧码允许字母选项
+      } else {
+        throw codeError('第 ' + (i + 1) + ' 题的答案无法识别。',
+          ver === 2 ? '这版码的答案位含字母，不是当前 30 题页面生成的数字编码，请让答题人在最新页面重新作答。' : '请让答题人重新复制结果码。');
+      }
+      var maxOpt = ver === 1 ? 5 : DATA.questions[i].options.length;
+      if (!(k >= 0 && k < maxOpt)) throw codeError('第 ' + (i + 1) + ' 题的答案超出选项范围。', '结果码可能被改写或损坏，请重新复制。');
       ans.push(k);
     }
+
+    // D3 额外校验题量与校验位，能拦住“少抄一位/多抄一位”
+    if (ver === 3) {
+      if (Number(o.q) !== QN) throw codeError('结果码标注的题量（' + o.q + '）与当前版本（' + QN + ' 题）不一致。',
+        '请让答题人打开最新链接重新作答。');
+      var t0 = Number(o.t) || 0;
+      if (checksum(String(o.n || ''), raw.join(''), t0) !== String(o.c || '')) {
+        throw codeError('结果码校验不通过，内容不完整或复制时掉了字符。', '请让答题人点「复制结果码」后整段粘贴，不要手动删改或从截图识别。');
+      }
+    }
+
     var t = Number(o.t) || 0;
     if (t && t < 1e11) t = t * 1000;
-    return { v: ver, name: String(o.n || '（未填写）'), answers: ans, ts: t || nowTs() };
+    return { v: ver === 1 ? 1 : 2, name: String(o.n || '（未填写）'), answers: ans, ts: t || nowTs(), build: String(o.b || '') };
   }
 
   /* ---------- 计分 ---------- */
@@ -736,6 +795,7 @@
     }
     var rec = addRecord({ v: 2, name: quiz.name || '（未填写）', answers: quiz.ans.slice(), ts: nowTs() });
     try { localStorage.setItem(LS_PROFILE, JSON.stringify({ name: quiz.name })); } catch (e) {}
+    if ($('done-label')) $('done-label').textContent = '结果码（' + QN + ' 题 · V' + BUILD + '）';
     $('done-code').textContent = encodeRecord(rec);
     $('copy-tip').textContent = '';
     show('done');
@@ -752,6 +812,10 @@
   var sortMode = 'time';
 
   function recSummary(rec) {
+    var need = rec.v === 1 ? DATA.legacy.n : QN;
+    if (!Array.isArray(rec.answers) || rec.answers.length !== need) {
+      return { txt: '数据异常：答案 ' + (rec.answers ? rec.answers.length : 0) + ' 题，与当前 ' + need + ' 题不一致，需重新作答', best: -1, bad: true };
+    }
     if (rec.v === 1) return { txt: '旧版 V1.0 · 24 题（不支持岗位画像相似度）', best: -1 };
     var A = analyze(rec.answers);
     if (!A.scored) return { txt: '无有效计分题，建议重新测评', best: -1 };
@@ -781,13 +845,15 @@
       var rec = it.rec;
       return '<li class="rec-item">' +
         '<div class="rec-main"><div class="nm">' + esc(rec.name || '（未填写）') +
-        '<span class="chip">' + (rec.v === 1 ? 'V1.0' : 'V2.0') + '</span></div>' +
+        '<span class="chip">' + (rec.v === 1 ? 'V1.0' : 'V2.3') + '</span>' +
+        (it.s.bad ? '<span class="chip">数据异常</span>' : '') + '</div>' +
         '<div class="mt">' + fmtDate(rec.ts) + ' · ' + esc(it.s.txt) + '</div></div>' +
-        '<button class="btn btn-ghost btn-sm" data-ts="' + rec.ts + '">查看报告</button>' +
+        '<button class="btn btn-ghost btn-sm" data-ts="' + rec.ts + '"' + (it.s.bad ? ' disabled' : '') + '>查看报告</button>' +
         '</li>';
     }).join('');
     Array.prototype.forEach.call(list.querySelectorAll('button[data-ts]'), function (b) {
       b.onclick = function () {
+        if (b.disabled) return;
         var ts = Number(b.getAttribute('data-ts'));
         var rec = loadRecords().filter(function (r) { return r.ts === ts; })[0];
         if (rec) openReport(rec);
@@ -797,18 +863,61 @@
 
   function openReport(rec) {
     if (!isHrAuthed()) { show('hrlogin'); return; }
+    var need = rec.v === 1 ? DATA.legacy.n : QN;
+    if (!Array.isArray(rec.answers) || rec.answers.length !== need) {
+      alert('这条记录的答案题量与当前版本不一致（' + (rec.answers ? rec.answers.length : 0) + '/' + need + ' 题），无法生成报告。请让答题人在最新页面重新作答。');
+      return;
+    }
     renderReport(rec);
     show('report');
   }
 
+  /* ---------- 版本新鲜度（防止旧页面继续被使用） ---------- */
+  var stalePage = false;
+
+  function reloadFresh() {
+    try {
+      var u = new URL(location.href);
+      u.searchParams.set('_f', Date.now());
+      location.replace(u.toString());
+    } catch (e) { location.reload(); }
+  }
+
+  function showFreshBanner(latest) {
+    stalePage = true;
+    var el = document.createElement('div');
+    el.id = 'fresh-bar';
+    el.style.cssText = 'position:sticky;top:0;z-index:9999;background:#8a1f1f;color:#fff;' +
+      'padding:10px 16px;font-size:14px;line-height:1.6;display:flex;gap:12px;align-items:center;flex-wrap:wrap';
+    el.innerHTML = '<span>当前打开的是旧版页面（页面 V' + esc(BUILD) + '，线上 V' + esc(latest) +
+      '），继续作答会生成无法识别的旧版结果码。</span>';
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = '刷新到最新版';
+    b.style.cssText = 'background:#fff;color:#8a1f1f;border:0;border-radius:6px;padding:5px 12px;font-weight:600;cursor:pointer';
+    b.onclick = reloadFresh;
+    el.appendChild(b);
+    document.body.insertBefore(el, document.body.firstChild);
+  }
+
+  function checkFresh() {
+    if (!/^https?:/.test(location.protocol)) return;   // 本地 file:// 不检查
+    fetch('version.json?_=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) { if (d && d.v && String(d.v) !== BUILD) showFreshBanner(String(d.v)); })
+      .catch(function () {});
+  }
+
   /* ---------- 启动 ---------- */
   function boot() {
+    checkFresh();
     try {
       var pf = JSON.parse(localStorage.getItem(LS_PROFILE) || '{}');
       if (pf.name) $('in-name').value = pf.name;
     } catch (e) {}
 
     $('btn-start').onclick = function () {
+      if (stalePage) { alert('当前页面不是最新版，请先点页面顶部的「刷新到最新版」再开始作答。'); return; }
       var nm = $('in-name').value.trim();
       if (!nm) { alert('请填写答题人姓名，方便 HR 归档报告。'); $('in-name').focus(); return; }
       quiz.name = nm;
@@ -850,14 +959,15 @@
     $('sort-match').onclick = function () { sortMode = 'match'; this.classList.add('on'); $('sort-time').classList.remove('on'); renderHrList(); };
 
     $('btn-import').onclick = function () {
-      $('import-err').textContent = '';
+      $('import-err').innerHTML = '';
       try {
         var rec = decodeCode($('in-code').value);
         rec = addRecord(rec);
         renderHrList();
         openReport(rec);
       } catch (err) {
-        $('import-err').textContent = err.message || '结果码解析失败。';
+        $('import-err').innerHTML = '<div>' + esc(err.message || '结果码解析失败。') + '</div>' +
+          (err.hint ? '<div style="margin-top:5px;font-weight:400;opacity:.85">' + esc(err.hint) + '</div>' : '');
       }
     };
     $('btn-clear').onclick = function () {
