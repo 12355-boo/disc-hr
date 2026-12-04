@@ -10,7 +10,7 @@
   'use strict';
 
   /* ---------- 可配置项 ---------- */
-  var BUILD = '2.3.7';               // 构建号，须与 version.json 一致
+  var BUILD = '2.3.8';               // 构建号，须与 version.json 一致
   var HR_PASSWORD = 'hr123';         // HR 访问密码
   var COMPANY_NAME = '雾也至供应链';  // 报告页脚公司名
 
@@ -656,73 +656,108 @@
     return '说得出具体做法或顺序 → 盲区降为「少用」，三章那条弱化；说不出、只讲态度 → 盲区成立，按短板安排复核。';
   }
 
+  var TIE_PTS = {
+    D: '定方向、抢进度时像 D',
+    I: '对外沟通、拉人配合时像 I',
+    S: '按流程稳住、长期陪跑时像 S',
+    C: '核对数据、守标准时像 C'
+  };
+  /* 并列：占比四舍五入后相同的维度（默认容差 0.2 个百分点） */
+  function tieDims(A, eps) {
+    if (!A.scored) return [];
+    eps = (eps === undefined) ? 0.002 : eps;
+    var mx = Math.max(A.pct.D, A.pct.I, A.pct.S, A.pct.C);
+    return DIMS.filter(function (dd) { return mx - A.pct[dd] <= eps; });
+  }
+  function tieTag(A) {
+    var t = tieDims(A);
+    return t.join('/') + ' 型 · ' + (t.length === 4 ? '四维并列' : '三向并列');
+  }
+
   function hasLead(A) {
     return A.scored > 0 && A.spread > 5;
   }
   function styleBlock(A, legacy, jobs) {
-    var lead = A.lead, aux = A.aux;
-    var styleTag, styleText, pts;
+    var lead = A.lead, aux = A.aux, weak = A.weak;
+    var tie = tieDims(A);
+    var styleTag, styleText;
     if (!A.scored) {
       styleTag = '暂无有效计分';
       styleText = '本次没有形成有效计分，无法判断四维分布，建议重新作答后再分析。';
-      pts = ['本次无有效计分', '未生成主要行为特点'];
     } else if (A.scored < QN * 0.6) {
       styleTag = '依据偏薄';
       styleText = '有效计分仅 ' + A.scored + ' / ' + QN + ' 题，四维分布只作参考。现有数据中 ' + lead + ' 与 ' + aux + ' 略高，具体表现建议以面谈事例为准。';
-      pts = [LEAD_PTS[lead][0], LEAD_PTS[aux][0], WEAK_PTS[aux][0]];
+    } else if (tie.length >= 3) {
+      var low = DIMS.filter(function (x) { return tie.indexOf(x) < 0; });
+      styleTag = tieTag(A);
+      styleText = tie.join('、') + ' 都是 ' + pct1(A.pct[tie[0]]) + '，' +
+        (tie.length === 4 ? '四维同高' : '三者同高') +
+        (low.length ? '，' + low.join('、') + ' ' + pct1(A.pct[low[0]]) + ' 略低' : '') +
+        '，没有单一主导。这类人通常按场面切换做法：定方向时像 D，谈人时像 I，核对时像 C；只贴一个标签会失真。';
     } else if (!hasLead(A)) {
       styleTag = '四维分布较接近';
       styleText = '四维最高与最低只差 ' + A.spread.toFixed(1) + ' 个百分点，没有明显主导倾向，行为表现更可能随情境变化，单一标签的参考价值有限。';
-      pts = ['表现随情境调整，无单一主导', '推进与协作方式相对均衡', '在推动与核对之间切换自然'];
     } else if (A.gap <= 10) {
       styleTag = lead + '/' + aux + ' 型';
-      styleText = lead + '（' + pct1(A.pct[lead]) + '）与 ' + aux + '（' + pct1(A.pct[aux]) + '）都高于均分线，相差 ' +
-        A.gap.toFixed(1) + ' 个百分点，呈现「' + DATA.dims[lead].name + ' × ' + DATA.dims[aux].name + '」的组合倾向：' +
-        '主要按 ' + lead + ' 的方式做事，同时带有 ' + aux + ' 的特点。';
-      pts = [LEAD_PTS[lead][0], LEAD_PTS[lead][1], LEAD_PTS[aux][0]];
+      styleText = A.gap < 0.2
+        ? lead + ' 与 ' + aux + ' 都是 ' + pct1(A.pct[lead]) + '，两维同高，呈现「' +
+          DATA.dims[lead].name + ' × ' + DATA.dims[aux].name + '」的组合倾向：主要按 ' + lead +
+          ' 的方式做事，同时带有 ' + aux + ' 的特点。'
+        : lead + '（' + pct1(A.pct[lead]) + '）与 ' + aux + '（' + pct1(A.pct[aux]) + '）都高于均分线，相差 ' +
+          A.gap.toFixed(1) + ' 个百分点，呈现「' + DATA.dims[lead].name + ' × ' + DATA.dims[aux].name + '」的组合倾向：' +
+          '主要按 ' + lead + ' 的方式做事，同时带有 ' + aux + ' 的特点。';
     } else {
       styleTag = lead + ' 型为主';
       styleText = lead + '（' + pct1(A.pct[lead]) + '）明显高于其他维度，比次高的 ' + aux + '（' + pct1(A.pct[aux]) + '）高 ' +
         A.gap.toFixed(1) + ' 个百分点，其余维度不构成并列倾向。' + STYLE_LINE[lead] + '。';
-      pts = [LEAD_PTS[lead][0], LEAD_PTS[lead][1], LEAD_PTS[lead][2]];
     }
     if (A.scored && A.neutral >= 9) styleText += '本次有 ' + A.neutral + ' 题选择中性，占比数值的稳定性一般。';
-    pts = pts.filter(function (x, i, a) { return a.indexOf(x) === i; }).slice(0, 3);
-    var ptHtml = '<ul class="pts">' + pts.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>';
 
     return '<h2 class="section">二、DISC 行为风格分析</h2>' +
       '<div class="blk"><h3 class="bh"><em>①</em>综合行为风格<span class="btag">' + esc(styleTag) + '</span></h3>' +
-      '<p class="btxt">' + esc(styleText) + '</p></div>' +
-      '<div class="blk"><h3 class="bh"><em>②</em>主要行为特点</h3>' + ptHtml +
-      '<p class="hint">' + (A.scored ? '以上为本次答题中相对突出的行为倾向，不等同于能力评价。' : '本次无有效计分，未生成行为特点。') + '</p></div>' +
-      '<div class="blk"><h3 class="bh"><em>③</em>待验证假设<span class="btag">3 条 · 情景验证</span></h3>' + hypBlock(A, jobs) + '</div>';
+      '<p class="btxt">' + esc(styleText) + '</p>' +
+      (A.scored ? '<p class="hint">按答题倾向描述，不等同于能力评价；下文数字均可对回第一章的四维占比。</p>' : '') + '</div>' +
+      '<div class="blk"><h3 class="bh"><em>②</em>待验证假设<span class="btag">3 条 · 情景验证</span></h3>' + hypBlock(A, jobs) + '</div>';
   }
 
   /* ---------- 待验证假设：一句预测 + 一个情景 + 符合/不符合 ---------- */
   function hypBlock(A, jobs) {
     if (!A.scored) return '<p class="hint">本次无有效计分，未生成待验证假设，建议重新作答后再分析。</p>';
-    var d = A.lead, aux = A.aux, weak = A.weak, it = [];
+    var d = A.lead, aux = A.aux, weak = A.weak, tie = tieDims(A), it = [];
 
-    /* 1 · 主导维：按它的强度预测，再用一个情景验 */
-    it.push({
-      k: HYP_LABEL.lead, a: hypLeadPred(A), q: HYP_SCENE.lead[d] || HYP_SCENE.lead.D, j: hypLeadJudge(A),
-      v: hasLead(A) ? '看是否与「' + d + ' 型」一致' : '看是否只走一种做法'
-    });
+    if (tie.length >= 3) {
+      it.push({
+        k: '并列维 · 情景预测',
+        a: '三向并列（' + tie.join('、') + ' 同高），这个场景他可能任选其中一种做法，没有固定套路。',
+        q: HYP_SCENE.lead[d] || HYP_SCENE.lead.D,
+        j: '只出现一种做法、且反复出现 → 说明主导其实存在，改判该维；两三种都用 → 保留「并列」，不贴单一标签。',
+        v: '看是固定一种还是随场面切换'
+      });
+      it.push({
+        k: '并列之间 · 切换',
+        a: '他会先挑自己最省力的那一种（' + tie.join(' / ') + '），不对再补另一套。',
+        q: HYP_SCENE.pair,
+        j: '只用一种 → 按该维单维重判；两三种切换 → 搭配不成立，保留并列。',
+        v: '看切换有没有章法'
+      });
+    } else {
+      it.push({
+        k: HYP_LABEL.lead, a: hypLeadPred(A), q: HYP_SCENE.lead[d] || HYP_SCENE.lead.D, j: hypLeadJudge(A),
+        v: hasLead(A) ? '看是否与「' + d + ' 型」一致' : '看是否只走一种做法'
+      });
+      it.push({
+        k: HYP_LABEL.pair,
+        a: HYP_PRED_PAIR[d + '-' + aux] || ('按 ' + d + ' 与 ' + aux + ' 的组合，他会先用 ' + d + ' 的办法压住场面。'),
+        q: HYP_SCENE.pair, j: hypPairJudge(A), v: '看次维是否真的被用上'
+      });
+    }
 
-    /* 2 · 搭配：预测他在推改动时怎么用次维 */
-    it.push({
-      k: HYP_LABEL.pair,
-      a: HYP_PRED_PAIR[d + '-' + aux] || ('按 ' + d + ' 与 ' + aux + ' 的组合，他会先用 ' + d + ' 的办法压住场面。'),
-      q: HYP_SCENE.pair, j: hypPairJudge(A), v: '看次维是否真的被用上'
-    });
-
-    /* 3 · 最低维：预测他在需要该维的场合会退，反证短板 */
     it.push({
       k: HYP_LABEL.weak, a: HYP_PRED_WEAK[weak], q: HYP_SCENE.weak[weak], j: hypWeakJudge(),
       v: '看是「不会」还是「少用」'
     });
 
-    var note = '<p class="hint">三条都是同一套：先给一句按测试结果推出的预测，再问一个具体情景，最后写清哪种答法算符合、哪种算不符合。答法与预测不符时，按「判定」那一条改标签，不要硬套结论。情景只问做法，不改问经历。</p>';
+    var note = '<p class="hint">每条先给预测，再问一个情景，判定写清哪种答法要改标签；答法与预测不符就按判定改，不硬套结论。</p>';
     return '<div class="hyps">' + it.map(function (x, i) {
       return '<div class="hyp">' +
         '<div class="hyph"><span class="hypn">假设 ' + (i + 1) + '</span>' +
@@ -740,24 +775,35 @@
       return '<h2 class="section">三、工作优势与工作局限</h2>' +
         '<p class="hint">本次无有效计分，未生成优势与局限，建议重新作答后再作分析。</p>';
     }
-    var d = A.lead, aux = A.aux, weak = A.weak;
+    var d = A.lead, aux = A.aux, weak = A.weak, tie = tieDims(A);
     var lv = tierOfPct(A.pct[d]);
     var pair = ADV_PAIR[d + '-' + aux] || '两维没有形成固定搭配，优势集中在单一维度上。';
-    var head = '<p class="adhint">主导 <b style="color:' + COLORS[d] + '">' + d + ' ' + pct1(A.pct[d]) +
-      '</b>　次维 <b style="color:' + COLORS[aux] + '">' + aux + ' ' + pct1(A.pct[aux]) +
-      '</b>　最低 <b style="color:' + COLORS[weak] + '">' + weak + ' ' + pct1(A.pct[weak]) + '</b></p>';
     function li(k, v) { return '<li><b>' + esc(k) + '</b><span>' + esc(v) + '</span></li>'; }
-    var ok = li('主导 ' + d + '：哪类任务省力', ADV_CORE[d][lv]) +
-      li('和 ' + aux + ' 维的搭配', pair);
-    var warn = li('这一维用过头', COST_CORE[d][lv]) +
-      li('和 ' + aux + ' 维搭配要付的代价', COST_PAIR[d + '-' + aux] || '搭配不稳定，以下只按主导维描述。') +
-      li('盲区在 ' + weak, BLIND[weak]) +
-      '<li><b>补位动作</b><span>' + esc(DIM_FIX[weak]) + '</span></li>';
-    var note = hasLead(A)
-      ? '<p class="hint">优势与局限按三个来源生成：主导维的强度（≥50% / 37.5–50% / <37.5% 三档）、主导维与次维的搭配、最低维的盲区。换个强度或换个搭配，句子会不同，但每一句都能对回上面的数值。</p>'
-      : '<p class="hint">本次四维较接近，没有稳定的主导与搭配，以下仅按相对最高与最低的维度描述，参考价值有限。</p>';
+    var ok, warn, note, title;
+
+    if (tie.length >= 3) {
+      var low = DIMS.filter(function (x) { return tie.indexOf(x) < 0; });
+      var weakD = low.length ? low[0] : weak;
+      title = tie.join(' / ') + ' 三向并列，做法可切换';
+      ok = li('可切换的几套做法', tie.join('、') + ' 同高（' + pct1(A.pct[tie[0]]) + '），任务换了类型就换方式：定方向、谈人、核依据都能接，不会卡在一种风格上。') +
+        li('短板用流程补', DIM_FIX[weakD]);
+      warn = li('没有固定套路', '几套做法都在，团队难预期他下一步用哪种，配合与交接要多说一句。') +
+        li('每一维都缺强度', '都在 25% 附近，任一项深做都不够狠，专业深度要靠经历补。') +
+        li('盲区在 ' + weakD, BLIND[weakD]);
+      note = '<p class="hint">本次三向并列，优势与局限改按「可切换的做法 + 无固定套路 + 最低维盲区」描述。</p>';
+    } else {
+      title = '';
+      ok = li('主导 ' + d + '：哪类任务省力', ADV_CORE[d][lv]) +
+        li('和 ' + aux + ' 维的搭配', pair);
+      warn = li('这一维用过头', COST_CORE[d][lv]) +
+        li('和 ' + aux + ' 维搭配要付的代价', COST_PAIR[d + '-' + aux] || '搭配不稳定，以下只按主导维描述。') +
+        li('盲区在 ' + weak, BLIND[weak]) +
+        '<li><b>补位动作</b><span>' + esc(DIM_FIX[weak]) + '</span></li>';
+      note = '<p class="hint">按主导强度、搭配与盲区生成，每句可对回第一章的四维占比。</p>';
+    }
     var tail = (A.neutral >= 9) ? '<p class="hint">本次有 ' + A.neutral + ' 题选择中性，上述描述的稳定性一般。</p>' : '';
-    return '<h2 class="section">三、工作优势与工作局限</h2>' + note + head +
+    return '<h2 class="section">三、工作优势与工作局限</h2>' + note +
+      (title ? '<p class="adhint">' + esc(title) + '</p>' : '') +
       '<div class="adsec ok"><div class="adhd"><em>优势</em>在哪类任务上更省力</div>' +
       '<ul class="adlist">' + ok + '</ul></div>' +
       '<div class="adsec warn"><div class="adhd"><em>局限</em>同一风格要付的代价</div>' +
@@ -885,16 +931,13 @@
   function jobDetails(A, jobs) {
     if (!jobs) return '';
     function need(j) {
-      var t = topTraitOf(j.pos, j.top2[0].d);
       return '<div class="jneed">岗位需要 ' + DIMS.map(function (d, i) {
         return '<b style="color:' + COLORS[d] + '">' + d + j.pr[i].toFixed(1) + '</b>';
-      }).join(' · ') + '<i>最看重 ' + j.top2[0].d +
-        (t ? ' · ' + esc(t.k) + ' ' + t.v + '%' : '') + '</i></div>';
+      }).join(' · ') + '</div>';
     }
     function meta(j) {
       var s1 = '命中 ' + j.hit + ' / 2';
-      var s2 = '岗位首选 ' + j.bestD + '，你 ' + pct1(j.bestV) +
-        (j.gate ? '（达 30%）' : '（未达 30%）');
+      var s2 = '首位维 ' + j.bestD + ' ' + pct1(j.bestV) + (j.gate ? ' 达标' : ' 未达 30%');
       var s3 = !j.edge ? '判断稳' : '边界：只差一题';
       return '<div class="jmeta"><span>' + s1 + '</span><span>' + s2 + '</span>' +
         '<span class="' + (j.edge ? 'jm-w' : 'jm-g') + '">' + s3 + '</span></div>';
@@ -927,10 +970,11 @@
         feats(j, i === 0) + '</div>';
     }
     return '<h2 class="section">四、岗位方向参考（11 个岗位）</h2>' +
-      '<p class="hint" style="margin:0 0 6px">判定分三层：① 需求命中——岗位最看重的两维里，你的前两维命中几个；② 门槛——岗位最看重的那一维（首位维），你的占比是否达到 30%（四维均分线 25%，30% 才算明显高于平均）；③ 档位——命中 2 且过门槛为方向一致，命中 1 且过门槛为方向接近，其余为方向不同。另加一层精度：随机改 1–2 道题结论会变、或与门槛只差不到一道题的，标「边界」并降一档。</p>' +
-      '<p class="hint" style="margin:0 0 6px">每项特征的「匹配」= 该特征的四维权重与你的四维占比的重合度（满分 100）：≥70 满足、50–70 接近、<50 不足。它衡量的是任务结构像不像，不是能力达标；「最偏」标出你与这项特征差得最多的那一维。卡片的「特征匹配度」是六项按权重加权的结果，用于说明同档位岗位里谁更像，不参与档位判定。</p>' +
+            '<p class="hint" style="margin:0 0 10px">判定三层：需求命中（岗位最看重的两维里你命中几个）→ 门槛（首位维是否 ≥30%，均分线 25% 不算门槛）→ 档位（命中 2 且过门槛为方向一致、命中 1 且过门槛为方向接近、其余为方向不同）；改 1–2 题就翻转、或与门槛差不到一道题的标「边界」并降档。特征「匹配」= 该特征四维权重与你的占比的重合度，≥70 满足、50–70 接近，衡量的是任务结构像不像，不是能力达标。</p>' +
       '<p class="hint" style="margin:0 0 10px">11 个岗位都给出完整卡片，按档位 → 命中数 → 门槛 → 稳定性 → 余量排序（匹配度只作对照，不参与排序）。每张卡的核心特征 6 项默认收起，只展开第 1 名；点开即可逐条对照。</p>' +
       (hasLead(A) ? '' : '<p class="hint" style="margin:0 0 10px">本次四维较接近，前两维的区分度有限，以下排序参考价值较低。</p>') +
+      (tieDims(A).length >= 3 ? '<p class="hint" style="margin:0 0 10px">本次前 ' + tieDims(A).length +
+        ' 维并列（' + tieDims(A).join('/') + '），命中仍按排序取前两维计算，参考价值有限。</p>' : '') +
       '<div class="jtps">' + jobs.map(card).join('') + '</div>' +
       '<p class="hint" style="margin-top:10px">复核方法：卡片上的「岗位需要」四维数值，等于该岗位 6 项任务特征按权重加权的结果；用你的四维占比对照，即可自己重算命中数与门槛，不必信任本页结论。</p>';
   }
@@ -988,7 +1032,7 @@
       }).join('');
     }
     return '<h2 class="section">五、结构化面试追问</h2>' +
-      '<p class="hint" style="margin:0 0 10px">每题只问一次：直接给情境，让他说会怎么做；听完对照下面 5 个考察点记一分，不追问过往经历。</p>' +
+      '<p class="hint" style="margin:0 0 10px">每题一句情景，听完对照 5 个考察点记一分。</p>' +
       '<h3 class="sub">（一）主导维度追问（' + lead + ' 型）</h3><ul class="qlist">' + list(lead) + '</ul>' +
       '<h3 class="sub">（二）最低维度追问（' + weak + ' 型）</h3><ul class="qlist">' + list(weak) + '</ul>';
   }
@@ -997,7 +1041,7 @@
     var A = analyze(rec.answers);
     var legacy = rec.v === 1;
     var jobs = (legacy || !A.scored) ? null : jobRank(A, rec.answers);
-    var ver = legacy ? 'V1.0（24 题·旧版）' : 'V2.3.7（30 题）';
+    var ver = legacy ? 'V1.0（24 题·旧版）' : 'V2.3.8（30 题）';
     var warn = '';
     if (legacy) {
       warn = '<div class="warn">旧版数据：本报告由 V1.0（24 题）结果码生成，仅还原四维占比，不含岗位方向参考；如需完整分析，请让答题人使用当前 30 题版本重新测评。</div>';
