@@ -501,3 +501,191 @@ td.small{font-size:12.5px;color:#444;line-height:1.75;}
   .tblwrap{overflow:visible;}
   .tblwrap table{min-width:0;}
 }
+
+/* ==========================================================
+   2.3.3 报告排版：工作优势 / 工作局限、待验证假设、岗位方向参考
+   ========================================================== */
+.tbl4 th,.tbl4 td{padding:9px 8px;}
+
+/* ---- 优势 / 局限 ---- */
+.adsec{border:1px solid var(--line);border-radius:10px;overflow:hidden;margin:12px 0;background:#fff;}
+.adsec.ok{border-color:#CFE7DA;background:#FBFDFC;}
+.adsec.warn{border-color:#EFDFC4;background:#FFFDF8;}
+.adhd{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:700;letter-spacing:.04em;padding:9px 14px;color:var(--navy);border-bottom:1px solid rgba(31,56,100,.08);}
+.adhd em{font-style:normal;color:#fff;font-size:11px;font-weight:700;padding:2px 8px;border-radius:4px;letter-spacing:.06em;}
+.ok .adhd em{background:#2E8B57;}
+.warn .adhd em{background:#B7791F;}
+.adrow{padding:12px 14px;border-top:1px dashed #E3E9F1;}
+.adrow:first-of-type{border-top:0;}
+.adwho{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--navy);}
+.adwho b{font-weight:700;}
+.adp{margin-left:auto;font-size:12.5px;font-weight:700;color:var(--muted);}
+.adtxt{margin:6px 0 0;font-size:14px;line-height:1.75;}
+.aduse{margin:6px 0 0;font-size:12.5px;color:var(--muted);line-height:1.7;}
+.aduse b{color:var(--blue);font-weight:700;margin-right:7px;font-size:11.5px;letter-spacing:.04em;}
+.adcost{margin:6px 0 0;padding-left:17px;font-size:13.5px;line-height:1.8;color:#5B4A33;}
+.adcost li{margin:1px 0;}
+
+/* ---- 待验证假设 ---- */
+.hyps{display:grid;gap:10px;}
+.hyp{border:1px solid var(--line);border-left:3px solid var(--blue);border-radius:8px;padding:11px 14px;background:#fff;}
+.hyph{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;font-size:14px;font-weight:700;color:var(--navy);line-height:1.7;}
+.hypn{flex:0 0 auto;font-size:10.5px;font-weight:700;letter-spacing:.08em;color:#fff;background:var(--blue);padding:2px 7px;border-radius:4px;}
+.hypd{font-size:13px;font-weight:800;}
+.hyprow{display:flex;gap:10px;margin-top:5px;font-size:13px;line-height:1.75;color:#3B4453;}
+.hyprow b{flex:0 0 46px;font-size:12px;font-weight:600;color:var(--muted);}
+
+/* ---- 岗位方向参考 ---- */
+.jtps{display:grid;gap:10px;margin-bottom:12px;}
+.jtp{border:1px solid var(--line);border-radius:9px;padding:12px 14px;background:linear-gradient(180deg,#fff,#F8FAFD);}
+.jtph{display:flex;align-items:center;gap:10px;}
+.jtph b{font-size:15px;color:var(--navy);font-weight:700;}
+.jtpr{margin-left:auto;font-size:13.5px;font-weight:800;color:var(--blue);white-space:nowrap;}
+.jtpb{margin-top:5px;font-size:13px;color:#4A5568;line-height:1.7;}
+.jr2s{margin-top:2px;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#fff;}
+.jr2{display:flex;align-items:center;gap:9px;padding:9px 12px;font-size:13.5px;border-top:1px solid #EDF1F6;}
+.jr2:first-child{border-top:0;}
+.jr2h{font-size:11.5px;color:var(--muted);padding:7px 12px;background:#F6F9FC;border-bottom:1px solid #EDF1F6;letter-spacing:.03em;}
+.jr2 b{font-weight:600;color:#2B2B2B;}
+.jr2v{margin-left:auto;font-size:12.5px;color:var(--muted);white-space:nowrap;}
+.fold{margin-top:10px;border:1px solid var(--line);border-radius:8px;background:#fff;}
+.fold>summary{list-style:none;cursor:pointer;padding:10px 14px;font-size:13.5px;font-weight:600;color:var(--navy);}
+.fold>summary::-webkit-details-marker{display:none;}
+.fold>summary::before{content:"▸";display:inline-block;margin-right:7px;color:var(--blue);transition:.15s;}
+.fold[open]>summary::before{transform:rotate(90deg);}
+.fold>p.hint{padding:0 14px 12px;margin:0;}
+.fold>div{padding:0 14px 14px;}
+
+/* ---- 移动端 ---- */
+@media(max-width:640px){
+  .meta strong{word-break:normal;overflow-wrap:anywhere;font-size:13px;}
+  .tblwrap table.tbl4{min-width:0;}
+  .tbl4 th,.tbl4 td{padding:7px 4px;font-size:12px;}
+  .adrow{padding:11px 12px;}
+  .adtxt{font-size:13.5px;}
+  .hyp{padding:10px 12px;}
+  .hyprow{flex-direction:column;gap:1px;}
+  .hyprow b{flex:none;}
+  .jtph{flex-wrap:wrap;gap:7px;}
+  .jtpr{margin-left:0;}
+  .jtpb{font-size:12.5px;}
+  .jr2{flex-wrap:wrap;gap:6px;}
+  .jr2v{margin-left:auto;}
+}
+@media print{
+  .adsec,.hyp,.jtp{break-inside:avoid;}
+}
+
+/* ---- 岗位相似度细条 ---- */
+.jtbar{height:6px;border-radius:99px;background:#EDF1F7;overflow:hidden;margin-top:8px;}
+.jtbar i{display:block;height:100%;border-radius:99px;background:#5C8DEB;}
+.jtbar i.lv-g{background:#5CCF8B;}
+.jtbar i.lv-b{background:#5C8DEB;}
+.jtbar i.lv-n{background:#B7C0CD;}
+
+/* ==========================================================
+   2.3.4：优势/局限任务式、岗位偏好分档、双问法
+   ========================================================== */
+.adlist{list-style:none;margin:6px 0 0;padding:0;}
+.adlist li{font-size:13.5px;line-height:1.75;color:#3D4B60;padding:7px 0;border-top:1px dashed #E7EDF5;}
+.adlist li:first-child{border-top:0;padding-top:2px;}
+.adlist li b{color:var(--navy);font-weight:700;}
+.adlist li b::after{content:"：";font-weight:400;color:#9AA8BA;}
+.adlist li span{display:block;color:#54657C;margin-top:2px;}
+
+.jprefs{font-size:12px;color:#8A99AD;margin-top:7px;letter-spacing:.02em;}
+.jprefs b{font-size:13px;font-weight:800;}
+.jprefs i{font-style:normal;margin:0 5px;color:#B6C2D2;}
+.jtpb{margin-top:7px;font-size:13px;color:#3D4B60;line-height:1.75;}
+
+.qlist li .qc{min-width:0;}
+.qlist li .qq{display:block;line-height:1.8;}
+.qlist li em.q0{
+  display:block;margin-top:6px;font-style:normal;font-size:12.5px;color:#6E7F93;
+  background:#F5F8FC;border:1px solid #E6EDF6;border-radius:6px;padding:5px 9px;
+}
+.hyprow.q0 b{flex:0 0 52px;color:#93A1B2;}
+.hyprow.q0 span{color:#5C6B7E;}
+
+@media(max-width:640px){
+  .adlist li{font-size:13px;}
+  .jprefs{font-size:11.5px;}
+  .qlist li em.q0{font-size:12px;}
+}
+@media print{
+  .adlist li,.jprefs,.jtpb{break-inside:avoid;}
+  .qlist li em.q0{background:#F7F9FC;border-color:#E3E9F2;}
+}
+
+@media(max-width:640px){.hyprow.q0 b{flex:none;}}
+
+/* ---- 2.3.5：岗位需要 + 三层判定摘要 ---- */
+.jneed{font-size:12px;color:#7A879B;margin-top:7px;letter-spacing:.02em;line-height:1.75;}
+.jneed b{font-size:12.5px;font-weight:800;}
+.jneed i{font-style:normal;margin-left:8px;color:#9AA7B8;}
+.jmeta{display:flex;flex-wrap:wrap;gap:3px 12px;margin-top:5px;font-size:12px;color:#4E5C70;line-height:1.7;}
+.jmeta>span{position:relative;padding-left:11px;}
+.jmeta>span:first-child{padding-left:0;}
+.jmeta>span:not(:first-child)::before{content:"·";position:absolute;left:1px;color:#C2CCD9;}
+.jmeta .jm-w{color:#B4763B;font-weight:600;}
+.jmeta .jm-g{color:#2E9E62;font-weight:600;}
+@media(max-width:640px){
+  .jneed{font-size:11.5px;}
+  .jneed i{display:block;margin-left:0;margin-top:2px;}
+  .jmeta{font-size:11.5px;}
+}
+@media print{
+  .jtp,.jr2{break-inside:avoid;}
+  .jneed i{display:block;margin-left:0;}
+}
+
+/* ---- 2.3.6：优势段头部 · 面试考察点 · 岗位核心特征折叠 ---- */
+.adhint{margin:2px 0 8px;font-size:12px;color:#7C8798;}
+.adhint b{font-weight:700;}
+.qpts{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-top:7px;}
+.qpl{font-style:normal;font-size:11px;color:#8A99AD;}
+.qpt{font-size:11.5px;color:#3F5F93;background:#F2F6FD;border:1px solid #DCE7F8;border-radius:4px;padding:1px 7px;line-height:1.6;}
+.jrow{padding:0 2px;}
+.jrow>.jr2{border-top:0;}
+.jrow+.jrow{border-top:1px solid #EDF1F6;}
+.jr2s>.jrow:first-child>.jr2{border-top:0;}
+.jfold{margin:6px 0 2px;border-top:1px dashed #E4EAF2;}
+.jfold>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px;font-size:12px;color:#3E6FB5;padding:7px 0 3px;}
+.jfold>summary::-webkit-details-marker{display:none;}
+.jfold>summary::before{content:"▸";color:#5C8DEB;transition:.15s;display:inline-block;}
+.jfold[open]>summary::before{transform:rotate(90deg);}
+.jft{display:grid;gap:4px;padding:2px 0 4px;}
+.jfrow{display:grid;grid-template-columns:1.3fr .55fr .95fr 1fr .55fr;gap:2px 10px;align-items:baseline;font-size:11.8px;color:#4A5568;padding:6px 9px;background:#F8FAFD;border-radius:5px;}
+.jfk{font-weight:700;color:#2B3446;}
+.jfw{color:#95A2B4;}
+.jfx{white-space:nowrap;}
+.jfj{font-weight:700;}
+.jf-g{color:#2E9E62;}
+.jf-b{color:#B4763B;}
+.jf-n{color:#B45454;}
+.jfo{grid-column:1/-1;font-size:11px;color:#8A99AD;}
+@media(max-width:640px){
+  .jfrow{grid-template-columns:1fr 1fr;gap:2px 8px;}
+  .jfo{grid-column:1/-1;}
+  .jfx{white-space:normal;}
+  .jfold>summary{font-size:11.5px;}
+  .qpt{font-size:11px;}
+}
+@media print{
+  .jfold>summary{display:none;}
+  .jfold{border-top:0;}
+  .jfrow{break-inside:avoid;}
+  .qpt{background:#F5F8FC;border-color:#E3EAF4;}
+}
+
+/* ---- 2.3.6：假设来源标签 ---- */
+.hypk{flex:0 0 auto;font-size:11px;font-weight:600;color:#4C6588;background:#F1F5FC;border:1px solid #DFE8F5;border-radius:4px;padding:1px 7px;line-height:1.6;white-space:nowrap;}
+@media(max-width:640px){.hypk{font-size:10.5px;}}
+@media print{.hypk{background:#F5F8FC;border-color:#E3EAF4;}}
+
+/* ---- 2.3.7：岗位特征匹配度 ---- */
+.jmatch{margin-top:6px;font-size:12.5px;color:#42526B;background:#F5F8FD;border:1px solid #E6EDF7;border-radius:6px;padding:5px 9px;line-height:1.7;}
+.jmatch b{color:#1B3559;font-size:14px;margin-right:6px;}
+.jmatch i{font-style:normal;color:#7C8A9C;font-size:11.5px;}
+@media(max-width:640px){.jmatch{font-size:12px;}.jmatch b{font-size:13px;}}
+@media print{.jmatch{background:#F7FAFD;border-color:#E7EDF6;}}

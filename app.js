@@ -10,7 +10,7 @@
   'use strict';
 
   /* ---------- 可配置项 ---------- */
-  var BUILD = '2.3.1';               // 构建号，须与 version.json 一致
+  var BUILD = '2.3.7';               // 构建号，须与 version.json 一致
   var HR_PASSWORD = 'hr123';         // HR 访问密码
   var COMPANY_NAME = '雾也至供应链';  // 报告页脚公司名
 
@@ -99,7 +99,12 @@
     return sum32(QN + '|' + n + '|' + a + '|' + t).toString(36);
   }
   function encodeRecord(rec) {
-    var a = rec.answers.join(''), t = Math.round(rec.ts / 1000);
+    var answers = Array.isArray(rec.answers) ? rec.answers : [];
+    if (answers.length !== QN) throw new Error('答题数据异常：答案 ' + answers.length + ' 题，题目应为 ' + QN + ' 题。');
+    for (var i = 0; i < answers.length; i++) {
+      if (!(answers[i] >= 0 && answers[i] <= 4)) throw new Error('答题数据异常：第 ' + (i + 1) + ' 题答案无效。');
+    }
+    var a = answers.join(''), t = Math.round(rec.ts / 1000);
     var payload = { v: 3, q: QN, n: rec.name, a: a, b: BUILD, t: t, c: checksum(rec.name, a, t) };
     return 'D3-' + b64enc(JSON.stringify(payload));
   }
@@ -112,12 +117,14 @@
       })
       .replace(/[\s\u3000]+/g, '');
   }
-  function codeError(msg, hint) {
+  function codeError(msg, hint, code) {
     var e = new Error(msg);
     e.hint = hint || '';
+    e.code = code || '';
     return e;
   }
-  function decodeCode(code) {
+  function decodeCode(code, opts) {
+    opts = opts || {};
     var s = cleanCode(code);
     var ver = /^D3-/.test(s) ? 3 : /^D2-/.test(s) ? 2 : /^D1-/.test(s) ? 1 : 0;
     if (!ver) throw codeError('结果码格式不正确，应以 D3-（最新版）、D2- 或 D1- 开头。',
@@ -138,10 +145,15 @@
     if (!Array.isArray(raw)) throw codeError('结果码里没有答案数据。', '请确认复制的是完整结果码，而不是报告文字。');
 
     // 题量先判：能明确说出“这是 N 题旧码”，比笼统报错更有用
-    if (raw.length !== expect) {
+    var trimmed = false;
+    if (raw.length === expect + 1 && opts.trimExtra) {
+      raw = raw.slice(0, expect);   // 仅在 HR 明确确认后，忽略多出的最后 1 题
+      trimmed = true;
+    } else if (raw.length !== expect) {
       var hint = ver === 1 ? '请让答题人使用当前 30 题页面重新测评。'
         : '该码共 ' + raw.length + ' 题，而当前页面是 ' + expect + ' 题，通常来自旧版页面或旧链接。请关闭旧页面，重新打开最新链接（可按 Ctrl+F5 强制刷新），确认答题页显示 1/' + expect + ' 后再作答。';
-      throw codeError('结果码包含 ' + raw.length + ' 题答案，与当前版本（' + expect + ' 题）不匹配。', hint);
+      throw codeError('结果码包含 ' + raw.length + ' 题答案，与当前版本（' + expect + ' 题）不匹配。', hint,
+        raw.length === expect + 1 ? 'EXTRA' : 'LENGTH');
     }
 
     var ans = [];
@@ -163,7 +175,7 @@
     }
 
     // D3 额外校验题量与校验位，能拦住“少抄一位/多抄一位”
-    if (ver === 3) {
+    if (ver === 3 && !trimmed) {
       if (Number(o.q) !== QN) throw codeError('结果码标注的题量（' + o.q + '）与当前版本（' + QN + ' 题）不一致。',
         '请让答题人打开最新链接重新作答。');
       var t0 = Number(o.t) || 0;
@@ -174,7 +186,7 @@
 
     var t = Number(o.t) || 0;
     if (t && t < 1e11) t = t * 1000;
-    return { v: ver === 1 ? 1 : 2, name: String(o.n || '（未填写）'), answers: ans, ts: t || nowTs(), build: String(o.b || '') };
+    return { v: ver === 1 ? 1 : 2, name: String(o.n || '（未填写）'), answers: ans, ts: t || nowTs(), build: String(o.b || ''), trimmed: trimmed };
   }
 
   /* ---------- 计分 ---------- */
@@ -221,7 +233,7 @@
   }
 
   function levelOf(p) {
-    return p >= 0.375 ? '突出' : p >= 0.29 ? '较明显' : p >= 0.209 ? '一般' : '偏少';
+    return p >= 0.375 ? '突出' : p >= 0.25 ? '一般' : '偏少';
   }
 
   /* ---------- 岗位匹配 ---------- */
@@ -279,7 +291,7 @@
       start += sweep;
     });
 
-    // 标签位置：半径外移，左右分组后做纵向防重叠
+    // 标签位置：沿扇区中线引出，先径向短段再折向文字，起点必落在对应扇区内
     var LX = 128, top = 22, bottom = H - 26;
     var groups = { l: [], r: [] };
     labels.forEach(function (L) {
@@ -290,17 +302,18 @@
     ['l', 'r'].forEach(function (side) {
       var arr = groups[side].sort(function (a, b) { return a.y - b.y; });
       for (var i = 0; i < arr.length; i++) {
-        if (i > 0 && arr[i].y - arr[i - 1].y < 26) arr[i].y = arr[i - 1].y + 26;
+        if (i > 0 && arr[i].y - arr[i - 1].y < 28) arr[i].y = arr[i - 1].y + 28;
         arr[i].y = clamp(arr[i].y, top, bottom);
       }
       for (var j = arr.length - 2; j >= 0; j--) {
-        if (arr[j + 1].y - arr[j].y < 26) arr[j].y = arr[j + 1].y - 26;
+        if (arr[j + 1].y - arr[j].y < 28) arr[j].y = arr[j + 1].y - 28;
         arr[j].y = clamp(arr[j].y, top, bottom);
       }
       arr.forEach(function (it) {
         if (!it.L.has) { it.px = null; return; }
-        it.px = cx + Math.cos(it.L.mid) * (R + 10);
-        it.py = cy + Math.sin(it.L.mid) * (R + 10);
+        var ca = Math.cos(it.L.mid), sa = Math.sin(it.L.mid);
+        it.px = cx + ca * (R + 2);
+        it.py = cy + sa * (R + 2);
       });
     });
 
@@ -309,11 +322,10 @@
       groups[side].forEach(function (it) {
         var anchor = side === 'l' ? 'end' : 'start';
         var tx = it.x + (side === 'l' ? -6 : 6);
-        var elbow = side === 'l' ? it.x + 8 : it.x - 8;
         if (it.px != null) {
-          lines += '<polyline points="' + it.px.toFixed(1) + ',' + it.py.toFixed(1) + ' ' +
-            elbow.toFixed(1) + ',' + it.y.toFixed(1) + ' ' + tx.toFixed(1) + ',' + it.y.toFixed(1) +
-            '" fill="none" stroke="#C7D0DE" stroke-width="1"/>';
+          lines += '<line x1="' + it.px.toFixed(1) + '" y1="' + it.py.toFixed(1) +
+            '" x2="' + (it.x + (side === 'l' ? -4 : 4)).toFixed(1) + '" y2="' + it.y.toFixed(1) +
+            '" stroke="#C7D0DE" stroke-width="1"/>';
         }
         texts += '<text x="' + tx.toFixed(1) + '" y="' + (it.y + 4).toFixed(1) + '" text-anchor="' + anchor +
           '" font-size="13.5" font-weight="700" fill="#1F3864">' +
@@ -402,38 +414,13 @@
         '<div class="p">' + pct1(A.pct[d]) + '</div>' +
         '<div class="c">' + levelOf(A.pct[d]) + ' · ' + A.counts[d] + ' 分</div></div>';
     }).join('');
+    var note = A.scored
+      ? '<p class="hint">占比 = 该维得分 ÷ 有效计分题数（' + A.scored + ' 题，中性不计分），四维合计 100%，' +
+        '是本题库内的选择比例，不是人群百分位。水平按 25% 均分线判定：≥37.5% 突出，25%–37.5% 一般，低于 25% 偏少。</p>'
+      : '<div class="warn">本次无有效计分题，四维占比不具备解释意义。</div>';
     return '<h2 class="section">一、DISC 四维行为倾向</h2>' +
       '<div class="cards4">' + stats + '</div>' +
-      donutHTML(A.pct) +
-      (A.scored ? scoreTable(A) :
-        '<div class="warn">本次无有效计分题，四维占比不具备解释意义，未生成维度得分表。</div>');
-  }
-  function scoreTable(A) {
-    var rows = DIMS.map(function (d) {
-      return '<tr><td class="c"><span class="dcode" style="color:' + COLORS[d] + '">' + d + '</span></td>' +
-        '<td class="c">' + DATA.dims[d].name + '</td>' +
-        '<td class="c">' + A.counts[d] + '</td>' +
-        '<td class="c"><b>' + pct1(A.pct[d]) + '</b></td>' +
-        '<td class="c">' + levelOf(A.pct[d]) + '</td>' +
-        '<td class="small">' + esc(DATA.dims[d].general) + '</td></tr>';
-    }).join('');
-    return '<div class="tblwrap"><table style="margin-top:14px">' +
-      '<thead><tr><th style="width:52px">维度</th><th style="width:132px">类型名称</th>' +
-      '<th style="width:66px">原始分</th><th style="width:64px">占比</th><th style="width:72px">水平</th>' +
-      '<th>一般行为描述</th></tr></thead><tbody>' + rows + '</tbody></table></div><div class="swipehint">左右滑动查看完整表格 →</div>' +
-      '<p class="hint">原始分 = 该维度命中题数；占比 = 原始分 ÷ 有效计分题数（' + A.scored +
-      ' 题，中性选项不计分）；四维占比合计 100%。水平：≥37.5% 突出，29%–37.4% 较明显，20.9%–28.9% 一般，低于 20.9% 偏少。</p>';
-  }
-  function advTable() {
-    var rows = DIMS.map(function (d) {
-      return '<tr><td class="c"><span class="dcode" style="color:' + COLORS[d] + '">' + d + '</span></td>' +
-        '<td><ul class="mini">' + DATA.dims[d].adv.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></td>' +
-        '<td><ul class="mini risk">' + DATA.dims[d].focus.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></td></tr>';
-    }).join('');
-    return '<h2 class="section">三、优势与关注点</h2>' +
-      '<div class="tblwrap"><table><thead><tr><th style="width:52px">维度</th><th style="width:44%">主要优势</th>' +
-      '<th>关注点</th></tr></thead><tbody>' + rows + '</tbody></table></div><div class="swipehint">左右滑动查看完整表格 →</div>' +
-      '<p class="hint">以上为行为倾向层面的观察提示，不等同于能力评价；关注点用于设计面试验证问题，不作为否定依据。</p>';
+      donutHTML(A.pct) + note;
   }
   /* ---------- 五考察点标签 ---------- */
   var TAG5_SEEDS = {
@@ -486,243 +473,541 @@
     C: ['信息不足时敢于先给结论', '避免过度核对影响时效', '适当提高决策效率']
   };
 
+  /* ---------- 工作优势 / 工作成本（只用于主导维度） ---------- */
+  var DIM_USE = {
+    D: '目标明确、需要在时限内拍板推进的任务',
+    I: '需要快速建立信任、协调多方配合的任务',
+    S: '需要长期稳定输出、按标准重复执行的任务',
+    C: '需要核对依据、控制差错与合规风险的任务'
+  };
+  /* ---------- 2.3.6：优势 / 局限的素材（强度 × 组合 × 盲区） ---------- */
+  var ADV_CORE = {
+    D: {
+      hi: '目标一给，他会当场把节点定下来，边推进边修正，启动几乎不拖。',
+      mid: '任务清楚、时间又紧时，他会先定方向再动手，多数情况不用人等指令。',
+      lo: '任务熟悉、责任明确时他推得动；一旦授权不清，他会先等一句准话。'
+    },
+    I: {
+      hi: '他一开口就能把生人聊成熟人，先摸需求再谈条件，破冰几乎不费力。',
+      mid: '需要建立信任的场合，他会先找共同点再进正题，对方通常愿意多说两句。',
+      lo: '熟人和老客户面前他放得开；面对陌生高层，他会先观察再开口。'
+    },
+    S: {
+      hi: '重复性的活他能按同一节奏做很久，不跳步、不改流程，交接最省心。',
+      mid: '给了固定节奏，他能稳定输出，中间很少需要人催。',
+      lo: '流程稳定时他可靠；节奏一被打乱，他需要一点时间才回到状态。'
+    },
+    C: {
+      hi: '凡是要核对的东西，他会逐项比对、留好依据，错漏基本在他这一关被拦住。',
+      mid: '有明确标准时，他会照着标准核一遍，返工比同岗位的人少。',
+      lo: '涉及钱和合规他会认真核；日常台账，他更依赖别人复核。'
+    }
+  };
+  var ADV_PAIR = {
+    'D-I': '推进靠临场说服：敢当场拍，也敢当场把客户拉回来，销售类场景最顺。',
+    'D-S': '推进靠盯人盯事：他定节奏，团队按节奏走，现场型的活不容易散。',
+    'D-C': '推进靠结果倒推：先要结论再补依据，快，但数据这头要有人替他兜。',
+    'I-D': '关系开路、结果收口：先把人聊熟再逼出承诺，谈判桌上不吃亏。',
+    'I-S': '关系慢养：靠长期陪伴把客户养熟，适合复购型、长周期客户。',
+    'I-C': '关系带流程：用沟通推动别人配合，细节要有人替他钉。',
+    'S-D': '稳中带推：先按流程走，卡住了才出手，不容易乱。',
+    'S-I': '稳中带暖：靠稳定和好脾气留住人，团队黏性高，冲劲一般。',
+    'S-C': '稳而少错：按标准重复执行，差错率低，创新与应变偏弱。',
+    'C-D': '先核后推：依据备齐再推动，落地慢半拍，但返工少。',
+    'C-I': '以理服人：靠数据和逻辑说服别人，硬碰硬的场合容易卡住。',
+    'C-S': '以规矩养稳定：把流程做成习惯，团队执行整齐，速度不快。'
+  };
+  var COST_PAIR = {
+    'D-I': '靠人情推进，容易把承诺给得太满，兑现跟不上。',
+    'D-S': '盯得太紧，团队习惯等他发话，他一离开节奏就散。',
+    'D-C': '只要结果不要过程，数据出问题时他往往最后一个知道。',
+    'I-D': '关系铺得快，逼结果时容易伤到刚建立的情面。',
+    'I-S': '太顾及关系，该拒绝的时候不拒绝，标准被一点点放宽。',
+    'I-C': '口头承诺多，条款和边界常常没落地。',
+    'S-D': '稳字当头，该抢的机会他倾向再等等。',
+    'S-I': '维持和气，冲突被压到台面下，问题拖到后面才爆。',
+    'S-C': '照流程走，遇到流程没写到的事就停在那里等口径。',
+    'C-D': '先核后动，节奏慢半拍，抢单抢人的场合吃亏。',
+    'C-I': '讲道理讲得硬，对方情绪上来时不容易转弯。',
+    'C-S': '按规矩办得死，遇到特例容易僵住。'
+  };
+  var COST_CORE = {
+    D: {
+      hi: '推进太顺会变成「先做后补」：手续、留痕、知会容易被跳过，回头补的成本比省下的时间高。',
+      mid: '赶进度时他容易跳过知会和留痕，事后要靠别人帮他补上。',
+      lo: '被授权不清时，他会先等指示，机会窗口容易在等待里过去。'
+    },
+    I: {
+      hi: '话术太顺会变成「先答应再说」：条件没确认就给了承诺，兑现不了时返工和投诉一起来了。',
+      mid: '口头确认多于书面，跨部门的事到后面常要靠记忆对齐。',
+      lo: '需要主动开口争取的场合，他容易退到后面，好方案推不出去。'
+    },
+    S: {
+      hi: '稳定太久会变成「等指示」：规则一变他先维持原样，切换期拖长，机会容易错过。',
+      mid: '变化来临时他会先守住原来的做法，新规则落地慢半拍。',
+      lo: '重复太久他又缺少自我检查，容易开始漏项。'
+    },
+    C: {
+      hi: '核对太细会变成「等齐了再动」：信息到七成也不敢表态，时间窗口就这么过去。',
+      mid: '信息不齐时他会反复补材料，关键任务的时间被次要细节占掉。',
+      lo: '标准不清时他先要口径，动手比同岗位的人晚一步。'
+    }
+  };
+  var BLIND = {
+    D: '最低维是 D：需要当场拍板、定方向的场合，他会先等别人表态，事情容易卡在「谁来定」上。',
+    I: '最低维是 I：需要主动开口、争取资源、说服别人的场合，他容易退到后面，好方案推不出去。',
+    S: '最低维是 S：需要长期陪跑、稳定维护的事，他耐心有限，容易换方式或换人接手。',
+    C: '最低维是 C：数据、单据、合规这类要逐项核对的事，他容易只看大概，错漏往往事后才发现。'
+  };
+  var DIM_FIX = {
+    D: '把关键节点的审批与留痕做成固定动作，推进前先过一遍。',
+    I: '承诺前先确认执行条件，重要事项当天补一条书面确认。',
+    S: '变化来临时先给一个明确的调整时间点，不要等指示。',
+    C: '信息到七成就先给方向性结论，把核对放进执行过程。'
+  };
+
+  /* ---------- 待验证假设（每条含观察点与追问） ---------- */
+  /* ---------- 待验证假设：情景预测（预测 → 情景题 → 符合/不符合） ---------- */
+  var HYP_LABEL = { lead: '主导维 · 情景预测', pair: '主导+次维 · 情景预测', weak: '最低维 · 情景反证' };
+  var HYP_ACT = {
+    D: '先定目标和时间点',
+    I: '先接住人的情绪',
+    S: '先按原做法稳住',
+    C: '先核数据和依据'
+  };
+  var HYP_SCENE = {
+    lead: {
+      D: '项目只剩一周，预算被砍一半，还有两个人等你分配任务，你先做什么？',
+      I: '要在两天内让三个不熟的部门配合交一份材料，你先找谁、怎么开口？',
+      S: '新系统上线第一周，老办法还能用，同事都在观望，你会怎么处理？',
+      C: '两份供应商报价差 8%，一份快到截止，一份条款更全，你怎么定？'
+    },
+    pair: '你要改一个用了两年的流程，老员工不配合，第一周你做什么？',
+    weak: {
+      D: '会上没有人拍板，议题卡住，你会怎么做？',
+      I: '你需要让一个不熟的人给你资源，你会怎么开口？',
+      S: '一个客户要跟半年才可能签，中途没有反馈，你怎么维持？',
+      C: '签字前发现合同金额和附件对不上，对方在催，你怎么处理？'
+    }
+  };
+  var HYP_PRED_LEAD = {
+    D: {
+      hi: '授权清楚时，他会先给一个能交的方案和时间点，再谈条件。',
+      mid: '他会先定方案和时间点；授权不清时，会先问一句能不能定。',
+      lo: '他倾向先确认谁有权定，再动手。'
+    },
+    I: {
+      hi: '他会先把人的顾虑接住，再换条件谈，场面不会冷。',
+      mid: '他会先聊两句再谈正事，必要时让一点小条件。',
+      lo: '他会先按流程走一圈，再决定要不要去谈。'
+    },
+    S: {
+      hi: '他会先把现有做法稳住，再分步调整，不乱。',
+      mid: '他会先问清口径再调整，中间会拖半天。',
+      lo: '他会先跟着别人的节奏走，变化来了再补。'
+    },
+    C: {
+      hi: '他会先补齐依据，再给结论，不抢这一下。',
+      mid: '他会先给方向，再补关键几项核对。',
+      lo: '他会先问一句“要那么细吗”，再决定核到什么程度。'
+    }
+  };
+  var HYP_PRED_PAIR = {
+    'D-I': '他会先开会把改动讲清、当场拉人表态，再逐个人情补位。',
+    'D-S': '他会先定节奏和检查点，自己盯着第一个执行的人。',
+    'D-C': '他会先要数据说明必要性，再排一次试运行。',
+    'I-D': '他会先私下摸清每个人的顾虑，再开会逼一次决定。',
+    'I-S': '他会跟关键几个人一个个聊通，靠情面换配合。',
+    'I-C': '他会先讲清道理和风险，再靠文件把改动落下去。',
+    'S-D': '他会先照原流程跑一周，收集问题再提改动。',
+    'S-I': '他会先找愿意试的人小范围试，慢慢往外扩。',
+    'S-C': '他会先写一份改动说明和标准，再按标准推。',
+    'C-D': '他会先备齐数据和影响评估，再开会定时间表。',
+    'C-I': '他会先做一版对比说明，跟关键人讲透再推。',
+    'C-S': '他会先按现有规矩找出例外，再把例外写进流程。'
+  };
+  var HYP_PRED_WEAK = {
+    D: '按测试（D 偏低），这个场景他大概率会等别人先开口，或把决定往上推。',
+    I: '按测试（I 偏低），他大概率会先发消息、找熟人转达，而不是当面去谈。',
+    S: '按测试（S 偏低），他大概率会换方式或换人跟进，很难按月陪到底。',
+    C: '按测试（C 偏低），他大概率会先问对方要一个结论，自己只扫一遍。'
+  };
+  function hypLeadPred(A) {
+    var d = A.lead, lv = tierOfPct(A.pct[d]);
+    if (!hasLead(A)) {
+      return '四维只差 ' + A.spread.toFixed(1) + ' 个百分点，这个场景他可能两套做法都会用，不会固定走一边。';
+    }
+    return '按 ' + d + ' ' + pct1(A.pct[d]) + '，' + (HYP_PRED_LEAD[d][lv] || HYP_PRED_LEAD[d].mid);
+  }
+  function hypLeadJudge(A) {
+    var d = A.lead, aux = A.aux, weak = A.weak;
+    if (!hasLead(A)) {
+      return '只出现一种做法、且反复出现 → 说明主导其实存在，改判该维；两套做法都用 → 保留「无主导」。';
+    }
+    return HYP_ACT[d] + ' → 符合 ' + d + ' 型；' + HYP_ACT[aux] + ' → 偏 ' + aux + '，改判 ' + d + '/' + aux +
+      ' 组合；' + HYP_ACT[weak] + ' → 主维要重判。';
+  }
+  function hypPairJudge(A) {
+    var d = A.lead, aux = A.aux;
+    return '既有' + HYP_ACT[d] + '又有' + HYP_ACT[aux] + ' → 符合 ' + d + '/' + aux + '；只出现' + HYP_ACT[aux] +
+      ' → 次维更强，按 ' + aux + ' 单维重判；只出现' + HYP_ACT[d] + ' → 搭配不成立，次维视为答题波动。';
+  }
+  function hypWeakJudge() {
+    return '说得出具体做法或顺序 → 盲区降为「少用」，三章那条弱化；说不出、只讲态度 → 盲区成立，按短板安排复核。';
+  }
+
   function hasLead(A) {
     return A.scored > 0 && A.spread > 5;
   }
-  function styleBlock(A, legacy) {
-    var lead = A.lead, aux = A.aux, weak = A.weak;
-    var dLead = DATA.dims[lead], dAux = DATA.dims[aux], dWeak = DATA.dims[weak];
-
-    /* ① 综合行为风格 */
-    var styleTag, styleText;
+  function styleBlock(A, legacy, jobs) {
+    var lead = A.lead, aux = A.aux;
+    var styleTag, styleText, pts;
     if (!A.scored) {
       styleTag = '暂无有效计分';
-      styleText = '本次全部题目均未形成有效计分，无法判断四维分布，建议重新作答后再作分析，并可结合面试了解其行为偏好。';
+      styleText = '本次没有形成有效计分，无法判断四维分布，建议重新作答后再分析。';
+      pts = ['本次无有效计分', '未生成主要行为特点'];
     } else if (A.scored < QN * 0.6) {
-      styleTag = '测评依据偏薄';
-      styleText = '本次有效计分题仅 ' + A.scored + ' / ' + QN + ' 题，四维分布仅作参考，暂不给出确定性的风格结论。' +
-        '现有数据中 ' + lead + ' 与 ' + aux + ' 相对略高，建议结合结构化面试的行为事例进一步核实。';
+      styleTag = '依据偏薄';
+      styleText = '有效计分仅 ' + A.scored + ' / ' + QN + ' 题，四维分布只作参考。现有数据中 ' + lead + ' 与 ' + aux + ' 略高，具体表现建议以面谈事例为准。';
+      pts = [LEAD_PTS[lead][0], LEAD_PTS[aux][0], WEAK_PTS[aux][0]];
     } else if (!hasLead(A)) {
       styleTag = '四维分布较接近';
-      styleText = '四维分布较为接近（最高与最低仅相差 ' + A.spread.toFixed(1) + ' 个百分点），暂无明显主导倾向。' +
-        '各维度占比差异不大，行为表现可能随情境变化，建议结合具体事例观察其在不同场景下的选择。';
+      styleText = '四维最高与最低只差 ' + A.spread.toFixed(1) + ' 个百分点，没有明显主导倾向，行为表现更可能随情境变化，单一标签的参考价值有限。';
+      pts = ['表现随情境调整，无单一主导', '推进与协作方式相对均衡', '在推动与核对之间切换自然'];
+    } else if (A.gap <= 10) {
+      styleTag = lead + '/' + aux + ' 型';
+      styleText = lead + '（' + pct1(A.pct[lead]) + '）与 ' + aux + '（' + pct1(A.pct[aux]) + '）都高于均分线，相差 ' +
+        A.gap.toFixed(1) + ' 个百分点，呈现「' + DATA.dims[lead].name + ' × ' + DATA.dims[aux].name + '」的组合倾向：' +
+        '主要按 ' + lead + ' 的方式做事，同时带有 ' + aux + ' 的特点。';
+      pts = [LEAD_PTS[lead][0], LEAD_PTS[lead][1], LEAD_PTS[aux][0]];
     } else {
-      styleTag = lead + '/' + aux + ' 型倾向较明显';
-      styleText = '本次测评中 ' + lead + '（' + pct1(A.pct[lead]) + '）与 ' + aux + '（' + pct1(A.pct[aux]) + '）相对突出，' +
-        '呈现「' + dLead.name + ' × ' + dAux.name + '」的组合倾向。' + STYLE_LINE[lead] + '。';
+      styleTag = lead + ' 型为主';
+      styleText = lead + '（' + pct1(A.pct[lead]) + '）明显高于其他维度，比次高的 ' + aux + '（' + pct1(A.pct[aux]) + '）高 ' +
+        A.gap.toFixed(1) + ' 个百分点，其余维度不构成并列倾向。' + STYLE_LINE[lead] + '。';
+      pts = [LEAD_PTS[lead][0], LEAD_PTS[lead][1], LEAD_PTS[lead][2]];
     }
-
-    /* ② 主要行为特点 */
-    var pts = [LEAD_PTS[lead][0], LEAD_PTS[lead][1], LEAD_PTS[aux][0]].filter(function (x, i, a) {
-      return a.indexOf(x) === i;
-    }).slice(0, 3);
-    if (!A.scored) {
-      pts = ['本次无有效计分题', '未生成主要行为特点', '建议重新测评后再分析'];
-    } else if (!hasLead(A)) {
-      pts = ['表现随情境调整，无单一主导', '推进与协作方式相对均衡', '在推动与核对间切换自然'];
-    }
+    if (A.scored && A.neutral >= 9) styleText += '本次有 ' + A.neutral + ' 题选择中性，占比数值的稳定性一般。';
+    pts = pts.filter(function (x, i, a) { return a.indexOf(x) === i; }).slice(0, 3);
     var ptHtml = '<ul class="pts">' + pts.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>';
-
-    /* ③ 可能需要关注 */
-    var focusPts;
-    if (!A.scored) {
-      focusPts = ['暂无足够测评依据，建议重新测评'];
-    } else {
-      focusPts = WEAK_PTS[weak].slice(0, 2);
-      if (A.neutral >= 9) focusPts.push('中性选择较多，建议事例核实');
-      focusPts = focusPts.slice(0, 3);
-    }
-    var focusHtml = '<ul class="pts risk">' + focusPts.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>';
-
-    /* ④ 测评结果解读提示 */
-    var tips = [];
-    if (!A.scored) {
-      tips.push(['low', '测评依据不足', '本次无有效计分题，四维占比不具备解释意义，建议重新测评后再解读。']);
-    } else if (A.scored < QN * 0.6) {
-      tips.push(['mid', '有效计分题偏少', '有效计分 ' + A.scored + ' / ' + QN + ' 题，行为依据相对有限，建议谨慎解读并加强面试核实。']);
-    }
-    if (A.neutral >= 9) {
-      tips.push(['mid', '中性选项较多', '本次有 ' + A.neutral + ' 题选择中性选项，建议结合面试行为事例进一步核实；该提示不代表答卷无效。']);
-    }
-    if (!hasLead(A) && A.scored) {
-      tips.push(['mid', '四维分布较接近', '暂无明显主导倾向，宜按情境化表现理解，避免按单一类型贴标签。']);
-    }
-    if (!tips.length) {
-      tips.push(['ok', '可按常规解读', '有效题目充足且四维分布有区分，可按本报告结论作参考，仍需结合结构化面试与岗位要求综合判断。']);
-    }
-    var tipHtml = '<div class="tips">' + tips.map(function (t) {
-      return '<div class="tip ' + t[0] + '"><b>' + esc(t[1]) + '</b><span>' + esc(t[2]) + '</span></div>';
-    }).join('') + '</div>';
 
     return '<h2 class="section">二、DISC 行为风格分析</h2>' +
       '<div class="blk"><h3 class="bh"><em>①</em>综合行为风格<span class="btag">' + esc(styleTag) + '</span></h3>' +
       '<p class="btxt">' + esc(styleText) + '</p></div>' +
       '<div class="blk"><h3 class="bh"><em>②</em>主要行为特点</h3>' + ptHtml +
       '<p class="hint">' + (A.scored ? '以上为本次答题中相对突出的行为倾向，不等同于能力评价。' : '本次无有效计分，未生成行为特点。') + '</p></div>' +
-      '<div class="blk"><h3 class="bh"><em>③</em>可能需要关注</h3>' + focusHtml +
-      '<p class="hint">仅表示该维度占比相对较低，属于面试验证方向，不代表能力不足或人格缺陷。</p></div>' +
-      '<div class="blk"><h3 class="bh"><em>④</em>测评结果解读提示</h3>' + tipHtml + '</div>';
+      '<div class="blk"><h3 class="bh"><em>③</em>待验证假设<span class="btag">3 条 · 情景验证</span></h3>' + hypBlock(A, jobs) + '</div>';
   }
 
-  /* ---------- 优势与关注点 ---------- */
-  function advTable() {
-    var rows = DIMS.map(function (d) {
-      return '<tr><td class="c"><span class="dcode" style="color:' + COLORS[d] + '">' + d + '</span></td>' +
-        '<td><ul class="mini">' + DATA.dims[d].adv.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></td>' +
-        '<td><ul class="mini risk">' + DATA.dims[d].focus.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></td></tr>';
-    }).join('');
-    return '<h2 class="section">三、优势与关注点</h2>' +
-      '<div class="tblwrap"><table><thead><tr><th style="width:52px">维度</th><th style="width:44%">主要优势</th>' +
-      '<th>关注点</th></tr></thead><tbody>' + rows + '</tbody></table></div><div class="swipehint">左右滑动查看完整表格 →</div>' +
-      '<p class="hint">以上为行为倾向层面的观察提示，不等同于能力评价；关注点用于设计面试验证问题，不作为否定依据。</p>';
-  }
+  /* ---------- 待验证假设：一句预测 + 一个情景 + 符合/不符合 ---------- */
+  function hypBlock(A, jobs) {
+    if (!A.scored) return '<p class="hint">本次无有效计分，未生成待验证假设，建议重新作答后再分析。</p>';
+    var d = A.lead, aux = A.aux, weak = A.weak, it = [];
 
-  /* ---------- 岗位画像相似度 ---------- */
-  /* 判定：先比主导维度方向，再按相似度看强度；文案给人话，不写“倾向以…为主” */
-  function judge(pct, t) {
-    var tdom = domOf(t), ti = DIMS.indexOf(tdom);
-    var cdom = DIMS.slice().sort(function (a, b) { return pct[b] - pct[a]; })[0];
-    var m = matchTrait(pct, t), tv = t[ti], cv = pct[tdom] * 100;
-    if (cdom === tdom) {
-      if (m >= 85) return { m: m, lab: '一致', cls: 'jt-g', txt: '以 ' + cdom + ' 为主，与岗位同向' };
-      var dpp = Math.round(cv - tv);
-      if (Math.abs(dpp) <= 1) return { m: m, lab: '同向', cls: 'jt-b', txt: '以 ' + cdom + ' 为主，与岗位目标接近' };
-      var word = dpp < 0 ? '低 ' + Math.abs(dpp) : '高 ' + dpp;
-      return {
-        m: m, lab: m >= 65 ? (dpp < 0 ? '偏轻' : '偏重') : '偏弱',
-        cls: m >= 65 ? 'jt-b' : 'jt-n',
-        txt: '以 ' + cdom + ' 为主，比岗位目标' + word + ' 个百分点'
-      };
-    }
-    return {
-      m: m, lab: m >= 65 ? '不同' : '错位', cls: m >= 65 ? 'jt-w' : 'jt-r',
-      txt: '以 ' + cdom + ' 为主，岗位以 ' + tdom + ' 为主（' + tdom + ' ' + cv.toFixed(1).replace(/\.0$/, '') + '%，目标 ' + tv + '%）'
-    };
-  }
-  function featRow(it, pct) {
-    var band = bandOf(it.m), jd = judge(pct, it.t), sumAbs = 0;
-    var diffs = DIMS.map(function (d, i) {
-      var dv = Math.abs(pct[d] - it.t[i] / 100);
-      sumAbs += dv;
-      return d + ' 差 ' + (dv * 100).toFixed(1) + 'pp';
+    /* 1 · 主导维：按它的强度预测，再用一个情景验 */
+    it.push({
+      k: HYP_LABEL.lead, a: hypLeadPred(A), q: HYP_SCENE.lead[d] || HYP_SCENE.lead.D, j: hypLeadJudge(A),
+      v: hasLead(A) ? '看是否与「' + d + ' 型」一致' : '看是否只走一种做法'
     });
-    return '<details class="feat">' +
-      '<summary><span class="fk">' + esc(it.k) + '</span>' +
-      '<span class="fw"><i class="' + band.cls + '" style="width:' + it.m + '%"></i></span>' +
-      '<span class="fp ' + band.cls + '">' + it.m.toFixed(1) + '%</span>' +
-      '<span class="fa"><span class="jtag ' + jd.cls + '">' + jd.lab + '</span>' + esc(jd.txt) + '</span></summary>' +
-      '<div class="fcalc">' +
-      '<div class="calc-line"><b>目标画像</b>D ' + it.t[0] + ' · I ' + it.t[1] + ' · S ' + it.t[2] + ' · C ' + it.t[3] + '（权重 ' + it.w + '%）</div>' +
-      '<div class="calc-line"><b>实际画像</b>' + DIMS.map(function (d) { return d + ' ' + pct1(pct[d]); }).join(' · ') + '</div>' +
-      '<div class="calc-line"><b>差异合计</b>' + diffs.join(' · ') + '（Σ ' + (sumAbs * 100).toFixed(1) + 'pp）</div>' +
-      '<div class="calc-line"><b>相似度</b>(1 − 0.5 × ' + sumAbs.toFixed(4) + ') × 100% = ' + it.m.toFixed(1) + '%</div>' +
-      '<div class="calc-line muted">依据：30 题中有效计分题的四维分布与该特征目标画像的分布相似度；仅反映行为风格相似程度，不代表能力达标。</div>' +
-      '</div></details>';
+
+    /* 2 · 搭配：预测他在推改动时怎么用次维 */
+    it.push({
+      k: HYP_LABEL.pair,
+      a: HYP_PRED_PAIR[d + '-' + aux] || ('按 ' + d + ' 与 ' + aux + ' 的组合，他会先用 ' + d + ' 的办法压住场面。'),
+      q: HYP_SCENE.pair, j: hypPairJudge(A), v: '看次维是否真的被用上'
+    });
+
+    /* 3 · 最低维：预测他在需要该维的场合会退，反证短板 */
+    it.push({
+      k: HYP_LABEL.weak, a: HYP_PRED_WEAK[weak], q: HYP_SCENE.weak[weak], j: hypWeakJudge(),
+      v: '看是「不会」还是「少用」'
+    });
+
+    var note = '<p class="hint">三条都是同一套：先给一句按测试结果推出的预测，再问一个具体情景，最后写清哪种答法算符合、哪种算不符合。答法与预测不符时，按「判定」那一条改标签，不要硬套结论。情景只问做法，不改问经历。</p>';
+    return '<div class="hyps">' + it.map(function (x, i) {
+      return '<div class="hyp">' +
+        '<div class="hyph"><span class="hypn">假设 ' + (i + 1) + '</span>' +
+        '<span class="hypk">' + esc(x.k) + '</span>' + esc(x.a) + '</div>' +
+        '<div class="hyprow"><b>情景</b><span>' + esc(x.q) + '</span></div>' +
+        '<div class="hyprow"><b>判定</b><span>' + esc(String(x.j).replace(/^判定[:：]/, '')) + '</span></div>' +
+        '<div class="hyprow"><b>看什么</b><span>' + esc(x.v) + '</span></div></div>';
+    }).join('') + '</div>' + note;
+  }
+
+  /* ---------- 工作优势与工作局限：强度 × 组合 × 盲区 ---------- */
+  function tierOfPct(v) { return v >= 0.5 ? 'hi' : (v >= 0.375 ? 'mid' : 'lo'); }
+  function advTwo(A) {
+    if (!A.scored) {
+      return '<h2 class="section">三、工作优势与工作局限</h2>' +
+        '<p class="hint">本次无有效计分，未生成优势与局限，建议重新作答后再作分析。</p>';
+    }
+    var d = A.lead, aux = A.aux, weak = A.weak;
+    var lv = tierOfPct(A.pct[d]);
+    var pair = ADV_PAIR[d + '-' + aux] || '两维没有形成固定搭配，优势集中在单一维度上。';
+    var head = '<p class="adhint">主导 <b style="color:' + COLORS[d] + '">' + d + ' ' + pct1(A.pct[d]) +
+      '</b>　次维 <b style="color:' + COLORS[aux] + '">' + aux + ' ' + pct1(A.pct[aux]) +
+      '</b>　最低 <b style="color:' + COLORS[weak] + '">' + weak + ' ' + pct1(A.pct[weak]) + '</b></p>';
+    function li(k, v) { return '<li><b>' + esc(k) + '</b><span>' + esc(v) + '</span></li>'; }
+    var ok = li('主导 ' + d + '：哪类任务省力', ADV_CORE[d][lv]) +
+      li('和 ' + aux + ' 维的搭配', pair);
+    var warn = li('这一维用过头', COST_CORE[d][lv]) +
+      li('和 ' + aux + ' 维搭配要付的代价', COST_PAIR[d + '-' + aux] || '搭配不稳定，以下只按主导维描述。') +
+      li('盲区在 ' + weak, BLIND[weak]) +
+      '<li><b>补位动作</b><span>' + esc(DIM_FIX[weak]) + '</span></li>';
+    var note = hasLead(A)
+      ? '<p class="hint">优势与局限按三个来源生成：主导维的强度（≥50% / 37.5–50% / <37.5% 三档）、主导维与次维的搭配、最低维的盲区。换个强度或换个搭配，句子会不同，但每一句都能对回上面的数值。</p>'
+      : '<p class="hint">本次四维较接近，没有稳定的主导与搭配，以下仅按相对最高与最低的维度描述，参考价值有限。</p>';
+    var tail = (A.neutral >= 9) ? '<p class="hint">本次有 ' + A.neutral + ' 题选择中性，上述描述的稳定性一般。</p>' : '';
+    return '<h2 class="section">三、工作优势与工作局限</h2>' + note + head +
+      '<div class="adsec ok"><div class="adhd"><em>优势</em>在哪类任务上更省力</div>' +
+      '<ul class="adlist">' + ok + '</ul></div>' +
+      '<div class="adsec warn"><div class="adhd"><em>局限</em>同一风格要付的代价</div>' +
+      '<ul class="adlist">' + warn + '</ul></div>' + tail;
+  }
+
+  /* ---------- 岗位方向参考：四层判定 ---------- */
+  var MAT_OK = 70;        // 特征匹配度 ≥70 = 满足（任务结构像，不是能力达标）
+  var MAT_NEAR = 50;      // 50–70 = 接近；<50 = 不足
+  /* 特征匹配度：该特征的四维权重与本人四维占比的重合度，满分 100 */
+  function traitMatch(tr, A) {
+    var d = 0;
+    for (var i = 0; i < 4; i++) d += Math.abs(tr.t[i] - A.pct[DIMS[i]] * 100);
+    return r1(100 - d / 2);
+  }
+  /* 最偏的一维：特征权重减去本人占比，差最大的那一维 */
+  function traitOffset(tr, A) {
+    var best = { d: 'D', v: -999 };
+    DIMS.forEach(function (dd, i) {
+      var g = tr.t[i] - A.pct[dd] * 100;
+      if (g > best.v) best = { d: dd, v: g };
+    });
+    return best;
+  }
+  function jobMatch(j, A) {
+    var w = 0, acc = 0;
+    j.pos.traits.forEach(function (tr) { w += tr.w; acc += traitMatch(tr, A) * tr.w; });
+    return w ? r1(acc / w) : 0;
+  }
+  var GATE = 0.30;        // 岗位首位维度的门槛：明显高于 25% 均分线
+  var FLIP_MAX = 0.5;     // 判档翻转率临界：改 1–2 道题就翻转，视为边界
+  var EDGE_GAP = 0.034;   // 与门槛相差不足 1 道题（1/30≈3.3 个百分点）也算边界
+
+  /* 岗位自身的四维需要：6 项任务特征按权重合成，可逐项复核 */
+  function jobProfile(j) {
+    var acc = [0, 0, 0, 0];
+    j.traits.forEach(function (tr) {
+      for (var i = 0; i < 4; i++) acc[i] += tr.t[i] * tr.w / 100;
+    });
+    return acc.map(function (v) { return r1(v); });
+  }
+  function profTop2(pr) {
+    return DIMS.map(function (d, i) { return { d: d, v: pr[i] }; })
+      .sort(function (a, b) { return b.v - a.v; }).slice(0, 2);
+  }
+  function topTraitOf(j, d) {
+    var i = DIMS.indexOf(d), best = null, bv = -1;
+    j.traits.forEach(function (tr) {
+      var v = tr.t[i] * tr.w / 100;
+      if (v > bv) { bv = v; best = tr; }
+    });
+    return best ? { k: best.k, v: best.t[i] } : null;
+  }
+  function personTop2(A) {
+    return DIMS.slice().sort(function (a, b) { return A.pct[b] - A.pct[a]; }).slice(0, 2);
+  }
+  /* 第一层：需求命中；第二层：门槛；第三层：档位 */
+  function tierOf(A, j, pr) {
+    var top2 = profTop2(pr), p2 = personTop2(A), hit = 0;
+    top2.forEach(function (x) { if (p2.indexOf(x.d) >= 0) hit++; });
+    var bestD = top2[0].d, bestV = A.pct[bestD];
+    var gate = bestV >= GATE - 1e-9;
+    var tier, cls;
+    if (hit === 2 && gate) { tier = '方向一致'; cls = 'jt-g'; }
+    else if (hit >= 1 && gate) { tier = '方向接近'; cls = 'jt-b'; }
+    else { tier = '方向不同'; cls = 'jt-n'; }
+    return { hit: hit, gate: gate, tier: tier, cls: cls, top2: top2, p2: p2, bestD: bestD, bestV: bestV };
+  }
+  function tierName(pr, t) {
+    var idx = ['', '方向一致', '方向接近', '方向不同'].indexOf(t);
+    return idx > 0 ? idx : t;
+  }
+  /* 第四层：判档精度。随机改 1–2 道题，看结论是否翻转 */
+  function flipRate(answers, j, pr, baseTier) {
+    var N = 400, flip = 0;
+    for (var k = 0; k < N; k++) {
+      var alt = answers.slice();
+      var m = (k % 3 === 0) ? 2 : 1;
+      for (var t = 0; t < m; t++) {
+        var qi = Math.floor(Math.random() * QN);
+        var opts = DATA.questions[qi].options;
+        var cur = alt[qi];
+        var ni = Math.floor(Math.random() * (opts.length - 1));
+        if (ni >= cur) ni++;
+        alt[qi] = ni;
+      }
+      if (tierOf(analyze(alt), j, pr).tier !== baseTier) flip++;
+    }
+    return flip / N;
+  }
+  function jobRank(A, answers) {
+    var list = DATA.positions.map(function (p) {
+      var pr = jobProfile(p);
+      var r = tierOf(A, p, pr);
+      var tier = r.tier, cls = r.cls, edge = false;
+      if (answers && answers.length === QN) {
+        var fr = flipRate(answers, p, pr, tier);
+        var thin = Math.abs(A.pct[r.top2[0].d] - GATE) < EDGE_GAP;
+        if (fr >= FLIP_MAX || thin) {
+          edge = true;
+          tier = tier === '方向一致' ? '方向接近' : '方向不同';
+          cls = tier === '方向接近' ? 'jt-b' : 'jt-n';
+        }
+      }
+      var jm = jobMatch({ pos: p, pr: pr, top2: r.top2 }, A);
+      return {
+        pos: p, pr: pr, top2: r.top2, hit: r.hit, gate: r.gate,
+        tier: tier, cls: cls, edge: edge,
+        margin: r.bestV - GATE,
+        match: jm,
+        bestD: r.bestD, bestV: r.bestV
+      };
+    });
+    var TORD = { '方向一致': 0, '方向接近': 1, '方向不同': 2 };
+    list.sort(function (a, b) {
+      var d = TORD[a.tier] - TORD[b.tier];
+      if (d) return d;
+      if (a.hit !== b.hit) return b.hit - a.hit;
+      if (a.gate !== b.gate) return a.gate ? -1 : 1;
+      if (a.edge !== b.edge) return a.edge ? 1 : -1;
+      return b.margin - a.margin;
+    });
+    return list;
   }
   function jobDetails(A, jobs) {
     if (!jobs) return '';
-    var rows = jobs.map(function (j, idx) {
-      var band = bandOf(j.overall);
-      var isSame = function (it) { var l = judge(A.pct, it.t).lab; return l !== '不同' && l !== '错位'; };
-      var ranked = j.items.slice().sort(function (a, b) { return b.m - a.m; });
-      var strong = ranked.filter(function (it) { return it.m >= 80 && isSame(it); }).slice(0, 3);
-      var weak = j.items.slice().filter(function (it) { return it.m < 80 || !isSame(it); })
-        .sort(function (a, b) { return a.m - b.m; });
-      if (!weak.length) weak = ranked.slice(-2);
-      weak = weak.slice(0, 3);
-      var feats = j.items.map(function (it) { return featRow(it, A.pct); }).join('');
-      var strongHtml = strong.length ? '<ul class="sumli">' + strong.map(function (it) {
-        return '<li><b>' + esc(it.k) + '</b><span class="mb ' + bandOf(it.m).cls + '">' + it.m.toFixed(1) + '%</span>' +
-          '<i>' + esc(judge(A.pct, it.t).txt) + '</i></li>';
-      }).join('') + '</ul>' : '<div class="sumempty">本岗位暂无 ≥80% 且方向一致的特征，详见右栏待核实。</div>';
-      var weakHtml = '<ul class="sumli warnli">' + weak.map(function (it) {
-        return '<li><b>' + esc(it.k) + '</b><span class="mb ' + bandOf(it.m).cls + '">' + it.m.toFixed(1) + '%</span>' +
-          '<i>' + esc(judge(A.pct, it.t).txt) + '</i></li>';
-      }).join('') + '</ul>';
-      var gapHtml = (function () {
-        var low = j.items.slice().sort(function (a, b) { return a.m - b.m; }).filter(function (it) { return it.m < 80; }).slice(0, 2);
-        if (!low.length) return '<div class="jgap ok">6 项核心特征均在 80% 以上。</div>';
-        return '<div class="jgap"><b>主要差距</b>' + low.map(function (it) {
-          var jd = judge(A.pct, it.t);
-          return '<span class="jtag ' + jd.cls + '">' + jd.lab + '</span>' + esc(it.k) + ' ' + it.m.toFixed(1) + '%';
-        }).join('　') + '</div>';
-      })();
-      var qs = weak.map(function (it) { return { q: it.probe, k: it.k }; });
-      j.pos.asked.slice(0, Math.max(0, 5 - qs.length)).forEach(function (q) {
-        qs.push({ q: String(q).replace(/^\d+\.\s*/, ''), k: null });
-      });
-      var qHtml = '<ul class="qlist">' + qs.slice(0, 5).map(function (o, i) {
-        return '<li><i>' + (i + 1) + '</i><span>' + esc(o.q) + '</span>' + qTags(tags5(o.q, idx + i)) + '</li>';
-      }).join('') + '</ul>';
-      return '<details class="job">' +
-        '<summary><div class="jrow"><span class="rank">' + (idx + 1) + '</span>' +
-        '<span class="jname">' + esc(j.pos.name) + '</span>' +
-        '<span class="jmbar"><i class="' + band.cls + '" style="width:' + j.overall + '%"></i></span>' +
-        '<span class="jmatch ' + band.cls + '">' + j.overall + '%</span></div></summary>' +
-        '<div class="jbody">' + gapHtml +
-        '<div class="jk">① 核心特征匹配分析<span class="jkh">点击单行展开计算依据</span></div>' +
-        '<div class="feats">' + feats + '</div>' +
-        '<div class="jk">② 匹配总结</div>' +
-        '<div class="sumgrid"><div class="sumbox"><div class="sumt ok">匹配优势</div>' + strongHtml + '</div>' +
-        '<div class="sumbox"><div class="sumt warn">待核实事项</div>' + weakHtml + '</div></div>' +
-        '<div class="jk">③ 面试重点</div>' + qHtml +
-        '</div></details>';
-    }).join('');
-
-    return '<h2 class="section">四、岗位画像相似度（11 个岗位）</h2>' +
-      '<p class="hint" style="margin:0 0 8px">百分比仅代表答题人的 DISC 行为画像与该岗位目标行为画像的相似程度，不代表实际工作能力或录用胜任度。' +
-      '排序按整体相似度从高到低；整体值 = 各核心特征相似度 × 权重后求和。</p>' +
-      '<div class="jlegend">' +
-      '<span><span class="jtag jt-g">一致</span>同向且 ≥85%</span>' +
-      '<span><span class="jtag jt-b">偏轻/偏重</span>同向，力度有明显差距（65–85%）</span>' +
-      '<span><span class="jtag jt-w">不同</span>主导维度不同，相似度 65–85%</span>' +
-      '<span><span class="jtag jt-r">错位</span>主导维度不同，相似度 &lt;65%</span>' +
-      '<span class="jlsep">整体 80% 以上优先验证 · 65–79% 可作备选 · 65% 以下差距较大</span></div>' +
-      (A.scored < QN * 0.6 ? '<div class="warn">本次有效计分题 ' + A.scored + ' / ' + QN +
-        ' 题，测评依据相对有限，以下相似度仅供辅助参考，建议以面试与实操验证为主。</div>' : '') +
-      '<div class="jobs">' + rows + '</div>';
+    function need(j) {
+      var t = topTraitOf(j.pos, j.top2[0].d);
+      return '<div class="jneed">岗位需要 ' + DIMS.map(function (d, i) {
+        return '<b style="color:' + COLORS[d] + '">' + d + j.pr[i].toFixed(1) + '</b>';
+      }).join(' · ') + '<i>最看重 ' + j.top2[0].d +
+        (t ? ' · ' + esc(t.k) + ' ' + t.v + '%' : '') + '</i></div>';
+    }
+    function meta(j) {
+      var s1 = '命中 ' + j.hit + ' / 2';
+      var s2 = '岗位首选 ' + j.bestD + '，你 ' + pct1(j.bestV) +
+        (j.gate ? '（达 30%）' : '（未达 30%）');
+      var s3 = !j.edge ? '判断稳' : '边界：只差一题';
+      return '<div class="jmeta"><span>' + s1 + '</span><span>' + s2 + '</span>' +
+        '<span class="' + (j.edge ? 'jm-w' : 'jm-g') + '">' + s3 + '</span></div>';
+    }
+    function feats(j, open) {
+      var rows = j.pos.traits.slice().sort(function (a, b) { return b.w - a.w; }).map(function (tr) {
+        var m = traitMatch(tr, A);
+        var jd = m >= MAT_OK ? '满足' : (m >= MAT_NEAR ? '接近' : '不足');
+        var cls = m >= MAT_OK ? 'jf-g' : (m >= MAT_NEAR ? 'jf-b' : 'jf-n');
+        var off = traitOffset(tr, A);
+        return '<div class="jfrow">' +
+          '<span class="jfk">' + esc(tr.k) + '</span>' +
+          '<span class="jfw">权重 ' + tr.w + '</span>' +
+          '<span class="jfx">匹配 <b>' + m.toFixed(1) + '%</b></span>' +
+          '<span class="jfx">最偏 <b style="color:' + COLORS[off.d] + '">' + off.d +
+            (off.v > 0 ? ' 差 ' + off.v.toFixed(0) : ' 超 ' + (-off.v).toFixed(0)) + '</b></span>' +
+          '<span class="jfj ' + cls + '">' + jd + '</span>' +
+          '<span class="jfo">看：' + esc(tr.probe) + '</span></div>';
+      }).join('');
+      return '<details class="jfold"' + (open ? ' open' : '') + '>' +
+        '<summary>核心特征 6 项 · 逐条对照</summary><div class="jft">' + rows + '</div></details>';
+    }
+    function card(j, i) {
+      return '<div class="jtp">' +
+        '<div class="jtph"><span class="rank">' + (i + 1) + '</span><b>' + esc(j.pos.name) + '</b>' +
+        '<span class="jtag ' + j.cls + '">' + j.tier + '</span></div>' +
+        need(j) + meta(j) +
+        '<div class="jmatch">特征匹配度 <b>' + (j.match !== undefined ? j.match.toFixed(1) : '—') + '%</b><i>六项按权重加权，≥70 满足、50–70 接近</i></div>' +
+        '<div class="jtpb">面试重点核实：' + esc(String(j.pos.watch || '').split('；')[0]) + '。</div>' +
+        feats(j, i === 0) + '</div>';
+    }
+    return '<h2 class="section">四、岗位方向参考（11 个岗位）</h2>' +
+      '<p class="hint" style="margin:0 0 6px">判定分三层：① 需求命中——岗位最看重的两维里，你的前两维命中几个；② 门槛——岗位最看重的那一维（首位维），你的占比是否达到 30%（四维均分线 25%，30% 才算明显高于平均）；③ 档位——命中 2 且过门槛为方向一致，命中 1 且过门槛为方向接近，其余为方向不同。另加一层精度：随机改 1–2 道题结论会变、或与门槛只差不到一道题的，标「边界」并降一档。</p>' +
+      '<p class="hint" style="margin:0 0 6px">每项特征的「匹配」= 该特征的四维权重与你的四维占比的重合度（满分 100）：≥70 满足、50–70 接近、<50 不足。它衡量的是任务结构像不像，不是能力达标；「最偏」标出你与这项特征差得最多的那一维。卡片的「特征匹配度」是六项按权重加权的结果，用于说明同档位岗位里谁更像，不参与档位判定。</p>' +
+      '<p class="hint" style="margin:0 0 10px">11 个岗位都给出完整卡片，按档位 → 命中数 → 门槛 → 稳定性 → 余量排序（匹配度只作对照，不参与排序）。每张卡的核心特征 6 项默认收起，只展开第 1 名；点开即可逐条对照。</p>' +
+      (hasLead(A) ? '' : '<p class="hint" style="margin:0 0 10px">本次四维较接近，前两维的区分度有限，以下排序参考价值较低。</p>') +
+      '<div class="jtps">' + jobs.map(card).join('') + '</div>' +
+      '<p class="hint" style="margin-top:10px">复核方法：卡片上的「岗位需要」四维数值，等于该岗位 6 项任务特征按权重加权的结果；用你的四维占比对照，即可自己重算命中数与门槛，不必信任本页结论。</p>';
   }
 
   /* ---------- 结构化面试追问 ---------- */
-  function interviewBlock(A, jobs, legacy) {
-    var lead = A.lead, weak = A.weak;
-    var leadQ = (DATA.dimQuestions[lead] || []).map(function (it, i) {
-      return '<li><i>' + 'ABC'[i] + '</i><span>' + esc(it[0]) + '</span>' + qTags(tags5(it[0] + it[1], i)) + '</li>';
-    }).join('');
-    var weakQ = (DATA.dimQuestions[weak] || []).map(function (it, i) {
-      return '<li><i>' + 'ABC'[i] + '</i><span>' + esc(it[0]) + '</span>' + qTags(tags5(it[0] + it[1], i + 5)) + '</li>';
-    }).join('');
-    var posBlock = '';
-    if (!legacy && jobs) {
-      var j = jobs[0];
-      posBlock = '<h3 class="sub">（一）相似度最高岗位专项追问（' + esc(j.pos.name) + ' · ' + j.overall + '%）</h3>' +
-        '<ul class="qlist">' + j.pos.asked.map(function (q, i) {
-          var qt = String(q).replace(/^\d+\.\s*/, '');
-          return '<li><i>' + (i + 1) + '</i><span>' + esc(qt) + '</span>' + qTags(tags5(qt, i)) + '</li>';
-        }).join('') + '</ul>';
-    }
-    return '<h2 class="section">五、结构化面试追问</h2>' + posBlock +
-      '<h3 class="sub">（' + (posBlock ? '二' : '一') + '）主导维度补充追问（' + lead + ' 型）</h3><ul class="qlist">' + leadQ + '</ul>' +
-      '<h3 class="sub">（' + (posBlock ? '三' : '二') + '）相对短板维度补充追问（' + weak + ' 型）</h3><ul class="qlist">' + weakQ + '</ul>';
+  /* ---------- 结构化面试追问：一题一情景，5 个考察点 ---------- */
+  var QCOMMON = {
+    D: [
+      { q: '周五下午接到通知：明天上午要交一份方案，目标还没定清楚，手上只有一半信息。你第一步做什么，什么时候交出初稿？',
+        t: ['目标拆解', '优先级判断', '决断速度', '资源调度', '兜底预案'] },
+      { q: '你带的两个人进度落后两天，客户每天在催。这三天你会怎么安排，又怎么跟上级说？',
+        t: ['问题归因', '分工调整', '对上沟通', '节奏控制', '风险预警'] },
+      { q: '为了赶上交付，只能砍掉一道检查工序。你砍哪一步，事后怎么补？',
+        t: ['取舍依据', '风险识别', '留痕动作', '事后补救', '结果担当'] }
+    ],
+    I: [
+      { q: '客户开口第一句就是「你们价格太高」，你手上没有降价空间。接下来十分钟你怎么谈？',
+        t: ['情绪承接', '需求澄清', '价值表达', '让步边界', '收尾承诺'] },
+      { q: '跨部门会上两个人当场争执、议题卡住。你会怎么把会拉回正轨？',
+        t: ['冲突降温', '立场识别', '方案折中', '决策推动', '关系维护'] },
+      { q: '一个长期客户提了合同外的额外要求，你想拒绝又不想丢关系。你会怎么开口？',
+        t: ['边界表达', '替代方案', '关系维护', '承诺管理', '后续跟进'] }
+    ],
+    S: [
+      { q: '这个岗位每天重复同样的动作，到第三个月你发现自己开始漏项。你会怎么调整？',
+        t: ['自我觉察', '流程固化', '复核机制', '节奏管理', '求助意愿'] },
+      { q: '原定计划明天全部推翻，新任务的要求还没说清。接到通知后的第一天你怎么过？',
+        t: ['变化接受', '信息补齐', '优先级重排', '主动反馈', '情绪稳定'] },
+      { q: '同事临时请假，他的活没人接，也没人主动认领。你会怎么做？',
+        t: ['主动补位', '边界判断', '交接质量', '团队沟通', '长期机制'] }
+    ],
+    C: [
+      { q: '一张报表交上去，老板说数字对不上，明天就要用。你会按什么顺序查？',
+        t: ['问题溯源', '核对方法', '时间分配', '结论表述', '复盘记录'] },
+      { q: '手上只有一半数据，会上要你现在拍板。你会说什么，不说什么？',
+        t: ['风险界定', '结论边界', '条件假设', '决策效率', '后续验证'] },
+      { q: '业务部门要你破一次例，理由是客户很急。你会怎么回应？',
+        t: ['规则理解', '例外判断', '升级路径', '沟通方式', '留痕合规'] }
+    ]
+  };
+  function qPts(arr) {
+    return '<div class="qpts"><em class="qpl">考察 5 点</em>' + arr.map(function (x) {
+      return '<span class="qpt">' + esc(x) + '</span>';
+    }).join('') + '</div>';
   }
-
-  function noteBlock() {
-    return '<div class="note">使用边界：本工具为企业自编的行为偏好问卷，不属于经信效度验证的标准化 DISC 测评，结果不构成人格诊断、能力判定或岗位胜任度结论；岗位画像相似度为行为风格相似程度，不能替代专业面试与技能测试。请勿仅凭本报告作出录用、淘汰、薪酬或晋升决定，应结合结构化面试、岗位技能测试、工作经历核验及统一评分标准综合评估。答题人信息仅用于本次招聘，按公司资料保存制度到期删除。</div>' +
-      '<p class="hint" style="text-align:right">' + esc(COMPANY_NAME) + ' · HR 内部使用</p>';
+  function interviewBlock(A, jobs, legacy) {
+    if (!A.scored) {
+      return '<h2 class="section">五、结构化面试追问</h2><p class="hint">本次无有效计分，未生成追问，建议重新作答后再分析。</p>';
+    }
+    var lead = A.lead, weak = A.weak;
+    function list(d) {
+      return (QCOMMON[d] || []).map(function (it, i) {
+        return '<li><i>' + 'ABC'[i] + '</i><div class="qc"><span class="qq">' + esc(it.q) + '</span>' +
+          qPts(it.t) + '</div></li>';
+      }).join('');
+    }
+    return '<h2 class="section">五、结构化面试追问</h2>' +
+      '<p class="hint" style="margin:0 0 10px">每题只问一次：直接给情境，让他说会怎么做；听完对照下面 5 个考察点记一分，不追问过往经历。</p>' +
+      '<h3 class="sub">（一）主导维度追问（' + lead + ' 型）</h3><ul class="qlist">' + list(lead) + '</ul>' +
+      '<h3 class="sub">（二）最低维度追问（' + weak + ' 型）</h3><ul class="qlist">' + list(weak) + '</ul>';
   }
 
   function renderReport(rec) {
     var A = analyze(rec.answers);
     var legacy = rec.v === 1;
-    var jobs = (legacy || !A.scored) ? null : jobScores(A.pct);
-    var ver = legacy ? 'V1.0（24 题·旧版）' : 'V2.0（30 题）';
+    var jobs = (legacy || !A.scored) ? null : jobRank(A, rec.answers);
+    var ver = legacy ? 'V1.0（24 题·旧版）' : 'V2.3.7（30 题）';
     var warn = '';
     if (legacy) {
-      warn = '<div class="warn">旧版数据：本报告由 V1.0（24 题）结果码生成，仅还原四维占比，不含 11 个岗位画像相似度；如需完整分析，请让答题人使用 V2.0（30 题）版本重新测评。</div>';
+      warn = '<div class="warn">旧版数据：本报告由 V1.0（24 题）结果码生成，仅还原四维占比，不含岗位方向参考；如需完整分析，请让答题人使用当前 30 题版本重新测评。</div>';
+    }
+    if (rec.trimmed) {
+      warn += '<div class="warn">该结果码比 30 题多出 1 个答案，已按前 30 题解读（忽略最后 1 题）。为稳妥起见，建议让答题人重新作答后再用于正式评估。</div>';
     }
     var html = headBar(rec, ver) + metaBar(rec, A, ver) + warn +
-      statsAndDonut(A) + styleBlock(A, legacy) + advTable() +
-      jobDetails(A, jobs) + interviewBlock(A, jobs, legacy) + noteBlock();
+      statsAndDonut(A) + styleBlock(A, legacy, jobs) + advTwo(A) +
+      jobDetails(A, jobs) + interviewBlock(A, jobs, legacy);
     $('report-body').innerHTML = html;
   }
 
@@ -730,6 +1015,8 @@
   var quiz = { name: '', i: 0, ans: new Array(QN).fill(null) };
 
   function renderQuiz() {
+    if (quiz.i > QN - 1) quiz.i = QN - 1;
+    if (quiz.i < 0) quiz.i = 0;
     var q = DATA.questions[quiz.i];
     var doneN = quiz.ans.filter(function (a) { return a !== null; }).length;
     $('q-now').textContent = quiz.i + 1;
@@ -767,7 +1054,10 @@
     $('btn-next').textContent = quiz.i === QN - 1 ? '提交答卷' : '下一题 →';
   }
 
+  var advTimer = null;
+
   function pick(k) {
+    if (quiz.i < 0 || quiz.i >= QN) return;   // 防止越界写入
     quiz.ans[quiz.i] = k;
     var box = $('q-opts');
     Array.prototype.forEach.call(box.children, function (el, idx) {
@@ -779,11 +1069,19 @@
     var dots = $('q-dots').children;
     if (dots[quiz.i]) dots[quiz.i].classList.add('on');
     if (quiz.i < QN - 1) {
-      setTimeout(function () { quiz.i++; renderQuiz(); }, 210);
+      clearTimeout(advTimer);   // 连点只保留一个自动跳题定时器，避免 i 越过最后一题
+      advTimer = setTimeout(function () {
+        if (quiz.i < QN - 1) quiz.i++;
+        renderQuiz();
+      }, 210);
     }
   }
 
   function submit() {
+    if (quiz.ans.length !== QN) {
+      alert('答题数据异常：答案 ' + quiz.ans.length + ' 题，题目应为 ' + QN + ' 题，已阻止生成结果码。请关闭页面重新打开最新链接，重新作答。');
+      return;
+    }
     var miss = [];
     quiz.ans.forEach(function (a, i) { if (a === null) miss.push(i + 1); });
     if (miss.length) {
@@ -796,7 +1094,12 @@
     var rec = addRecord({ v: 2, name: quiz.name || '（未填写）', answers: quiz.ans.slice(), ts: nowTs() });
     try { localStorage.setItem(LS_PROFILE, JSON.stringify({ name: quiz.name })); } catch (e) {}
     if ($('done-label')) $('done-label').textContent = '结果码（' + QN + ' 题 · V' + BUILD + '）';
-    $('done-code').textContent = encodeRecord(rec);
+    try {
+      $('done-code').textContent = encodeRecord(rec);
+    } catch (e) {
+      alert(e.message || '结果码生成失败，请重新作答。');
+      return;
+    }
     $('copy-tip').textContent = '';
     show('done');
   }
@@ -922,6 +1225,7 @@
       if (!nm) { alert('请填写答题人姓名，方便 HR 归档报告。'); $('in-name').focus(); return; }
       quiz.name = nm;
       quiz.i = 0;
+      clearTimeout(advTimer);
       quiz.ans = new Array(QN).fill(null);
       renderQuiz();
       show('quiz');
@@ -960,11 +1264,21 @@
 
     $('btn-import').onclick = function () {
       $('import-err').innerHTML = '';
+      var val = $('in-code').value;
       try {
-        var rec = decodeCode($('in-code').value);
+        var rec;
+        try {
+          rec = decodeCode(val);
+        } catch (err0) {
+          if (err0.code !== 'EXTRA') throw err0;
+          var ok = confirm(err0.message + '\n\n该码比 30 题多 1 个答案，通常是答题页版本不一致或多答了一题。\n是否按前 30 题解读（忽略最后 1 题）？建议之后让答题人重新作答。');
+          if (!ok) throw err0;
+          rec = decodeCode(val, { trimExtra: true });
+        }
         rec = addRecord(rec);
         renderHrList();
         openReport(rec);
+        if (rec.trimmed) alert('已忽略最后 1 个答案并按 30 题生成报告。报告顶部有提示，正式评估建议重新作答。');
       } catch (err) {
         $('import-err').innerHTML = '<div>' + esc(err.message || '结果码解析失败。') + '</div>' +
           (err.hint ? '<div style="margin-top:5px;font-weight:400;opacity:.85">' + esc(err.hint) + '</div>' : '');
